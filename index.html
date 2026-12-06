@@ -75,10 +75,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   font:700 14px/22px "Space Mono",monospace;display:none;z-index:1;box-shadow:0 0 0 2.5px #434a54}
 .obj:hover .del{display:block}
 
-#pal{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:grid;grid-template-columns:repeat(2,46px);gap:8px;
+#pal{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:grid;grid-template-columns:repeat(2,58px);gap:8px 6px;
   padding:12px;border-radius:26px;background:#2a2f36;max-height:calc(100vh - 28px);overflow-y:auto}
-#pal button{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;cursor:grab}
-#pal button:hover{outline:2px solid #ff4f1f;outline-offset:2px}
+#pal .pi{display:flex;flex-direction:column;align-items:center;gap:4px;cursor:grab}
+#pal button{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;cursor:grab}
+#pal .pn{font:400 10px/1 "Space Mono",monospace;color:#c9ccd1;white-space:nowrap;pointer-events:none}
+#pal .pi:hover button,#pal button:focus-visible{outline:2px solid #ff4f1f;outline-offset:2px}
 #pal canvas{width:34px;height:34px;pointer-events:none}
 #pal hr{grid-column:1/-1;border:0;height:4px}
 
@@ -87,6 +89,15 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #tb button:hover{background:#ededeb;color:#000}
 #tb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #tb #play{background:#ff4f1f;color:#fff}
+#pmenu{position:fixed;right:14px;top:76px;z-index:11;width:280px;padding:8px;border-radius:24px;background:#2a2f36;display:flex;flex-direction:column;gap:6px}
+#pmenu[hidden]{display:none}
+#pmenu button{text-align:left;padding:10px 14px;border-radius:16px;background:#000;color:#ededeb;font:400 11px/1.35 "Space Mono",monospace}
+#pmenu button b{display:block;font-size:14px;font-weight:700;margin-bottom:2px}
+#pmenu button span{color:#9aa0a8}
+#pmenu button:hover,#pmenu button:focus-visible{background:#ededeb;color:#000;outline:none}
+#pmenu button:hover span,#pmenu button:focus-visible span{color:#444}
+#pmenu button.on{box-shadow:inset 0 0 0 2px #ff4f1f}
+#pmenu button.mine{background:transparent;box-shadow:inset 0 0 0 1px #555}
 #tb #play svg{fill:currentColor;stroke:none}
 #tb #play.idle{animation:breathe 1.6s ease-in-out infinite}
 #tb #play.on{background:#ededeb;color:#000}
@@ -101,12 +112,13 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 <nav id="pal"></nav>
 <div id="tb">
   <button id="play" class="idle" title="Sound on / off (Space)"><svg viewBox="0 0 20 20"><path id="pi" d="M5 3l12 7-12 7z"/></svg></button>
-  <button id="bEx" title="Example patch"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
+  <button id="bEx" title="Presets" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
   <button id="bFit" title="Show everything"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
   <button id="bNew" title="Clear"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg></button>
   <button id="bExp" title="Save to file"><svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg></button>
   <button id="bImp" title="Open file"><svg viewBox="0 0 20 20"><path d="M10 13V3M6 7l4-4 4 4M4 17h12"/></svg></button>
 </div>
+<div id="pmenu" role="menu" aria-label="Presets" hidden></div>
 <div id="val"></div>
 <input type="file" id="file" accept=".json,application/json">
 <script>
@@ -1603,7 +1615,7 @@ PAL.forEach((grp, gi) => {
         const m = addObj(t, x, y); m.el.style.zIndex = ++ztop; select(m); save(); };
       addEventListener('pointermove', mv); addEventListener('pointerup', up);
     });
-    pal.append(b);
+    const cell = h('div', 'pi'); cell.append(b, h('span', 'pn', b.title.toLowerCase())); pal.append(cell);
   }
 });
 
@@ -1630,53 +1642,125 @@ function load(data, fit) {
 function fitView() {
   if (!M.size) return; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const m of M.values()) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.el.offsetWidth); y1 = Math.max(y1, m.y + m.el.offsetHeight); }
-  const L = 140, T = 80, W = innerWidth - L - 30, H = innerHeight - T - 30;
+  const L = 180, T = 80, W = innerWidth - L - 30, H = innerHeight - T - 30;
   view.z = clamp(Math.min(W / (x1 - x0), H / (y1 - y0)), 0.3, 1.4);
   view.x = L + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = T + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
   applyView(); save();
 }
-// example: melody voice on the left, drums on the right, both into the speakers
-function example() {
-  const sp = o => ({ ...o, x: Math.round(o.x * 1.5), y: Math.round(o.y * 1.8) });
-  load({ mods: [
-    { id: 'o1', type: 'clock', x: 250, y: 0, v: { bpm: 108 } },
-    { id: 'o2', type: 'steps', x: 0, y: 130, v: { s0: 0, s1: 12, s2: 7, s3: 3, s4: 10, s5: 7, s6: 15, s7: 5, on: [1, 1, 1, 0, 1, 1, 1, 1] } },
-    { id: 'o3', type: 'osc', x: 0, y: 290, v: { freq: 110, wave: 2 } },
-    { id: 'o4', type: 'env', x: 150, y: 290, v: { a: 0.004, d: 0.22, s: 0.15, r: 0.25 } },
-    { id: 'o5', type: 'lfo', x: 150, y: 400, v: { rate: 0.15, depth: 0.8 } },
-    { id: 'o6', type: 'filter', x: 0, y: 400, v: { cutoff: 700, res: 7 } },
-    { id: 'o7', type: 'amp', x: 0, y: 500, v: { level: 0 } },
-    { id: 'o8', type: 'crush', x: 0, y: 580, v: { amt: 0.15 } },
-    { id: 'o9', type: 'echo', x: 0, y: 670, v: { time: 0.42, fb: 0.45, mix: 0.3 } },
-    { id: 'o10', type: 'space', x: 150, y: 670, v: { size: 3, mix: 0.3 } },
-    { id: 'o11', type: 'beats', x: 330, y: 130 },
-    { id: 'o12', type: 'kick', x: 330, y: 290 }, { id: 'o13', type: 'snare', x: 440, y: 290 }, { id: 'o14', type: 'hat', x: 530, y: 290 },
-    { id: 'o15', type: 'dice', x: 620, y: 130 },
-    { id: 'o16', type: 'gain', x: 420, y: 420, v: { level: 0.5 } },
-    { id: 'o17', type: 'out', x: 300, y: 800, v: { vol: 0.5 } },
-  ].map(sp), cables: [
-    { f: ['o1', 'x2'], t: ['o2', 'clock'] }, { f: ['o1', 'x4'], t: ['o11', 'clock'] }, { f: ['o1', 'x1'], t: ['o15', 'hit'] },
-    { f: ['o2', 'pitch'], t: ['o3', 'notes'] }, { f: ['o2', 'gate'], t: ['o4', 'gate'] },
-    { f: ['o3', 'out'], t: ['o6', 'in'] }, { f: ['o5', 'out'], t: ['o6', 'k:cutoff'] }, { f: ['o6', 'out'], t: ['o7', 'in'] },
-    { f: ['o4', 'env'], t: ['o7', 'ctl'] }, { f: ['o7', 'out'], t: ['o8', 'in'] }, { f: ['o8', 'out'], t: ['o9', 'in'] },
-    { f: ['o9', 'out'], t: ['o10', 'in'] }, { f: ['o10', 'out'], t: ['o17', 'in'] },
-    { f: ['o11', 'r0'], t: ['o12', 'hit'] }, { f: ['o11', 'r1'], t: ['o13', 'hit'] }, { f: ['o11', 'r2'], t: ['o14', 'hit'] },
-    { f: ['o15', 'out'], t: ['o14', 'k:decay'] },
-    { f: ['o12', 'out'], t: ['o16', 'in'] }, { f: ['o13', 'out'], t: ['o16', 'in'] }, { f: ['o14', 'out'], t: ['o16', 'in'] },
-    { f: ['o16', 'out'], t: ['o17', 'in'] },
-  ] }, true);
-  // columns follow the signal: left to right
-  const COLS = [['o1', 'o15'], ['o2', 'o11'], ['o3', 'o4', 'o12', 'o13', 'o14'], ['o5', 'o6', 'o7', 'o16'], ['o8', 'o9', 'o10'], ['o17']];
+/* ---------------- presets: whole patches, laid out in columns that follow the signal ---------------- */
+// mods: [id, type, values]; cables: 'o1.x4 > o2.clock'; cols: left-to-right columns of ids
+const PRESETS = [
+  { id: 'first', name: 'first patch', note: 'a melody and a beat — start here',
+    mods: [['o1', 'clock', { bpm: 108 }], ['o2', 'steps', { s0: 0, s1: 12, s2: 7, s3: 3, s4: 10, s5: 7, s6: 15, s7: 5, on: [1, 1, 1, 0, 1, 1, 1, 1] }],
+      ['o3', 'osc', { freq: 110, wave: 2 }], ['o4', 'env', { a: 0.004, d: 0.22, s: 0.15, r: 0.25 }], ['o5', 'lfo', { rate: 0.15, depth: 0.8 }],
+      ['o6', 'filter', { cutoff: 700, res: 7 }], ['o7', 'amp', { level: 0 }], ['o8', 'crush', { amt: 0.15 }],
+      ['o9', 'echo', { time: 0.42, fb: 0.45, mix: 0.3 }], ['o10', 'space', { size: 3, mix: 0.3 }], ['o11', 'beats'],
+      ['o12', 'kick'], ['o13', 'snare'], ['o14', 'hat'], ['o15', 'dice'], ['o16', 'gain', { level: 0.5 }], ['o17', 'out', { vol: 0.5 }]],
+    cables: ['o1.x2 > o2.clock', 'o1.x4 > o11.clock', 'o1.x1 > o15.hit', 'o2.pitch > o3.notes', 'o2.gate > o4.gate', 'o3.out > o6.in',
+      'o5.out > o6.k:cutoff', 'o6.out > o7.in', 'o4.env > o7.ctl', 'o7.out > o8.in', 'o8.out > o9.in', 'o9.out > o10.in', 'o10.out > o17.in',
+      'o11.r0 > o12.hit', 'o11.r1 > o13.hit', 'o11.r2 > o14.hit', 'o15.out > o14.k:decay',
+      'o12.out > o16.in', 'o13.out > o16.in', 'o14.out > o16.in', 'o16.out > o17.in'],
+    cols: [['o1', 'o15'], ['o2', 'o11'], ['o3', 'o4', 'o12', 'o13', 'o14'], ['o5', 'o6', 'o7', 'o16'], ['o8', 'o9', 'o10'], ['o17']] },
+
+  { id: 'jungle', name: 'jungle', note: '168 bpm · chopped break, sub bass, reese pad in reverb',
+    mods: [['o1', 'clock', { bpm: 168 }],
+      // the break: kick / snare / ride, one bar of 16ths
+      ['o2', 'beats', { pat: [[1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1], [1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1]] }],
+      ['o3', 'kick', { pitch: 52, decay: 0.3, sweep: 0.7, drive: 0.45, vol: 1.1 }], ['o4', 'snare', { pitch: 230, decay: 0.16, snappy: 0.85, vol: 0.85 }],
+      ['o5', 'hat', { pitch: 0.85, decay: 0.035, vol: 0.55 }], ['o6', 'dice'], ['o7', 'dice'],
+      ['o8', 'gain', { level: 0.8 }], ['o9', 'crush', { amt: 0.22 }],
+      // bass line: two bars of quarter notes, minor
+      ['o10', 'steps', { s0: 0, s1: 0, s2: 3, s3: -2, s4: 0, s5: 5, s6: 3, s7: -4, len: 8, on: Array(16).fill(1) }],
+      ['o11', 'osc', { freq: 49, wave: 0 }], ['o12', 'env', { a: 0.005, d: 0.5, s: 0.7, r: 0.3 }], ['o13', 'amp', { level: 0 }],
+      // reese: two detuned saws an octave up, dark filter breathing slowly
+      ['o14', 'osc', { freq: 98, wave: 2 }], ['o15', 'osc', { freq: 98.9, wave: 2 }], ['o16', 'lfo', { rate: 0.12, depth: 0.5, shape: 1 }],
+      ['o17', 'filter', { cutoff: 420, res: 3 }], ['o18', 'amp', { level: 0 }], ['o19', 'gain', { level: 0.3 }],
+      ['o20', 'space', { size: 6, mix: 0.45 }], ['o21', 'out', { vol: 0.38 }]],
+    cables: ['o1.x4 > o2.clock', 'o2.r0 > o3.hit', 'o2.r1 > o4.hit', 'o2.r2 > o5.hit',
+      'o1.x4 > o6.hit', 'o6.out > o5.k:decay', 'o1.x2 > o7.hit', 'o7.out > o4.k:pitch',
+      'o3.out > o8.in', 'o4.out > o8.in', 'o5.out > o8.in', 'o8.out > o9.in', 'o9.out > o21.in',
+      'o1.x1 > o10.clock', 'o10.pitch > o11.notes', 'o10.pitch > o14.notes', 'o10.pitch > o15.notes', 'o10.gate > o12.gate',
+      'o11.out > o13.in', 'o12.env > o13.ctl', 'o13.out > o21.in',
+      'o14.out > o17.in', 'o15.out > o17.in', 'o16.out > o17.k:cutoff', 'o17.out > o18.in', 'o12.env > o18.ctl',
+      'o18.out > o19.in', 'o19.out > o20.in', 'o20.out > o21.in'],
+    cols: [['o1', 'o6', 'o7'], ['o2', 'o10', 'o16'], ['o3', 'o4', 'o5', 'o12'], ['o11', 'o14', 'o15'], ['o8', 'o13', 'o17', 'o18'], ['o9', 'o19', 'o20'], ['o21']] },
+
+  { id: 'techno', name: 'techno', note: '132 bpm · four to the floor, acid line, clap in a hall',
+    mods: [['o1', 'clock', { bpm: 132 }],
+      ['o2', 'beats', { pat: [[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]] }],
+      ['o3', 'kick', { pitch: 44, decay: 0.55, sweep: 0.5, drive: 0.55, vol: 1.2 }], ['o4', 'snare', { pitch: 320, decay: 0.12, snappy: 0.95, vol: 0.55 }],
+      ['o5', 'hat', { pitch: 0.7, decay: 0.08, vol: 0.5 }], ['o6', 'lfo', { rate: 0.09, depth: 0.7, shape: 1 }],
+      ['o7', 'space', { size: 4, mix: 0.5 }], ['o8', 'gain', { level: 0.8 }],
+      // acid: sixteenths, filter opened by the envelope and slowly by the wobble
+      ['o9', 'steps', { s0: 0, s1: 0, s2: 12, s3: 0, s4: 3, s5: 0, s6: 0, s7: 10, s8: 0, s9: 7, s10: 0, s11: 12, s12: 0, s13: 3, s14: 5, s15: 0,
+        on: [1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1] }],
+      ['o10', 'osc', { freq: 55, wave: 2 }], ['o11', 'env', { a: 0.003, d: 0.16, s: 0, r: 0.08 }], ['o12', 'lfo', { rate: 0.05, depth: 0.6 }],
+      ['o13', 'filter', { cutoff: 260, res: 14 }], ['o14', 'amp', { level: 0 }], ['o15', 'crush', { amt: 0.12 }],
+      ['o16', 'echo', { time: 0.34, fb: 0.5, mix: 0.25 }], ['o17', 'out', { vol: 0.36 }]],
+    cables: ['o1.x4 > o2.clock', 'o2.r0 > o3.hit', 'o2.r1 > o4.hit', 'o2.r2 > o5.hit', 'o6.out > o5.k:decay',
+      'o3.out > o8.in', 'o5.out > o8.in', 'o4.out > o7.in', 'o7.out > o8.in', 'o8.out > o17.in',
+      'o1.x4 > o9.clock', 'o9.pitch > o10.notes', 'o9.gate > o11.gate', 'o10.out > o13.in', 'o11.env > o13.k:cutoff', 'o12.out > o13.k:cutoff',
+      'o13.out > o14.in', 'o11.env > o14.ctl', 'o14.out > o15.in', 'o15.out > o16.in', 'o16.out > o17.in'],
+    cols: [['o1', 'o6'], ['o2', 'o9'], ['o3', 'o4', 'o5', 'o11'], ['o10', 'o12', 'o13'], ['o7', 'o14', 'o15'], ['o8', 'o16'], ['o17']] },
+
+  { id: 'drill', name: 'drill’n’bass', note: '176 bpm · a new beat every bar, hat machine-gun bursts, a melody that rewrites itself',
+    mods: [['o1', 'clock', { bpm: 176 }],
+      ['o2', 'beats', { pat: [[1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] }],
+      ['o3', 'kick', { pitch: 58, decay: 0.22, sweep: 0.8, drive: 0.7 }], ['o4', 'snare', { pitch: 260, decay: 0.1, snappy: 0.7, vol: 0.8 }],
+      // ratchets: the ×16 clock goes through an amp that a random wobble opens now and then
+      ['o5', 'amp', { level: 0 }], ['o6', 'lfo', { rate: 2, depth: 1, shape: 4 }], ['o7', 'hat', { pitch: 0.9, decay: 0.03, vol: 0.5 }],
+      ['o8', 'dice'], ['o9', 'lfo', { rate: 1, depth: 0.7, shape: 4 }],
+      ['o10', 'gain', { level: 0.8 }], ['o11', 'crush', { amt: 0.25 }],
+      // melody: sixteenths, new notes every 4 bars, new rests every 2
+      ['o12', 'steps', { s0: 12, s1: 19, s2: 15, s3: 24, s4: 7, s5: 14, s6: 19, s7: 10, s8: 12, s9: 22, s10: 15, s11: 17, s12: 7, s13: 24, s14: 19, s15: 3,
+        on: [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1] }],
+      ['o13', 'osc', { freq: 220, wave: 1 }], ['o14', 'lfo', { rate: 5.5, depth: 0.04 }], ['o15', 'env', { a: 0.002, d: 0.12, s: 0.1, r: 0.15 }],
+      ['o16', 'amp', { level: 0 }], ['o17', 'dice'], ['o18', 'gain', { level: 0.12 }],
+      ['o19', 'echo', { time: 0.26, fb: 0.62, mix: 0.4 }], ['o20', 'space', { size: 5, mix: 0.35 }], ['o21', 'out', { vol: 0.5 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.d4 > o2.dice', 'o2.r0 > o3.hit', 'o2.r1 > o4.hit',
+      'o1.x16 > o5.in', 'o1.x1 > o6.clock', 'o6.out > o5.ctl', 'o5.out > o7.hit',
+      'o1.x4 > o8.hit', 'o8.out > o4.k:pitch', 'o1.x1 > o9.clock', 'o9.out > o11.k:amt',
+      'o3.out > o10.in', 'o4.out > o10.in', 'o7.out > o10.in', 'o10.out > o11.in', 'o11.out > o21.in',
+      'o1.x4 > o12.clock', 'o1.d16 > o12.dice', 'o1.d8 > o12.rhythm', 'o12.pitch > o13.notes', 'o14.out > o13.k:freq', 'o12.gate > o15.gate',
+      'o13.out > o16.in', 'o15.env > o16.ctl', 'o1.x1 > o17.hit', 'o17.out > o18.in', 'o18.out > o19.k:time',
+      'o16.out > o19.in', 'o19.out > o20.in', 'o20.out > o21.in'],
+    cols: [['o1', 'o8', 'o17'], ['o2', 'o6', 'o9', 'o14'], ['o3', 'o4', 'o5', 'o7'], ['o12', 'o13', 'o15'], ['o10', 'o16', 'o18'], ['o11', 'o19', 'o20'], ['o21']] },
+];
+const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
+  cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
+const MINE = 'node-rack-mine'; let lastPreset = null;
+const snap = () => JSON.stringify({ mods: [...M.values()].map(m => [m.id, m.type, m.v]), cables });
+function loadPreset(id) {
+  const P = PRESETS.find(p => p.id === id); if (!P) return;
+  // keep whatever you built: it can be brought back from the menu
+  if (M.size && (!lastPreset || lastPreset.s !== snap())) localStorage.setItem(MINE, JSON.stringify(serialize()));
+  load(presetData(P), true);
   let x = 0;
-  for (const col of COLS) { let y = 0, ww = 0;
-    for (const id of col) { const m = M.get(id); m.x = x; m.y = y; m.el.style.left = x + 'px'; m.el.style.top = y + 'px'; y += m.el.offsetHeight + 40; ww = Math.max(ww, m.el.offsetWidth); }
+  for (const col of P.cols) { let y = 0, ww = 0;
+    for (const mid of col) { const m = M.get(mid); if (!m) continue; m.x = x; m.y = y; m.el.style.left = x + 'px'; m.el.style.top = y + 'px';
+      y += m.el.offsetHeight + 40; ww = Math.max(ww, m.el.offsetWidth); }
     x += ww + 80; }
-  fitView();
+  fitView(); save(); lastPreset = { id, s: snap() }; renderPresetMenu();
 }
+const example = () => loadPreset('first');
+// menu: every preset as a text button, plus your own patch if a preset replaced it
+const pmenu = document.getElementById('pmenu');
+function renderPresetMenu() {
+  pmenu.innerHTML = '';
+  for (const P of PRESETS) { const b = h('button', lastPreset?.id === P.id ? 'on' : '', `<b>${P.name}</b><span>${P.note}</span>`); b.setAttribute('role', 'menuitem');
+    b.onclick = () => { closePresets(); loadPreset(P.id); }; pmenu.append(b); }
+  if (localStorage.getItem(MINE)) { const b = h('button', 'mine', '<b>↩ my patch</b><span>what you had before the last preset</span>'); b.setAttribute('role', 'menuitem');
+    b.onclick = () => { closePresets(); const d = JSON.parse(localStorage.getItem(MINE)); lastPreset = null; load(d, true); renderPresetMenu(); }; pmenu.append(b); }
+}
+const bEx = document.getElementById('bEx');
+function closePresets() { pmenu.hidden = true; bEx.setAttribute('aria-expanded', 'false'); }
+bEx.onclick = e => { e.stopPropagation(); if (!pmenu.hidden) return closePresets(); renderPresetMenu(); pmenu.hidden = false; bEx.setAttribute('aria-expanded', 'true'); pmenu.querySelector('button')?.focus(); };
+addEventListener('pointerdown', e => { if (!pmenu.hidden && !e.target.closest('#pmenu,#bEx')) closePresets(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !pmenu.hidden) { closePresets(); bEx.focus(); } });
+pmenu.addEventListener('pointerdown', e => e.stopPropagation());
 
 /* chrome */
 document.getElementById('play').onclick = togglePlay;
-document.getElementById('bEx').onclick = example;
 document.getElementById('bFit').onclick = fitView;
 document.getElementById('bNew').onclick = () => { if (M.size && !confirm('Remove everything?')) return; clearAll(); save(); };
 document.getElementById('bExp').onclick = () => { const a = h('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }));
