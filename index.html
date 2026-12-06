@@ -58,6 +58,10 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .nm{font:700 13px/1 "Space Mono",ui-monospace,monospace;color:var(--fg);margin:-2px 2px 8px;text-align:center;letter-spacing:.01em;pointer-events:none}
 .pl,.kl{font:700 11px/1 "Space Mono",ui-monospace,monospace;color:var(--fg);white-space:nowrap}
 .kl{margin-top:4px}
+.strips{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.strip{display:flex;align-items:center;gap:8px}
+.strip .sn{width:10px;text-align:center;color:var(--fg)}
+.strip:not(:last-child) .kl{display:none}
 .obj canvas{margin:0 auto}
 .kc{display:flex;flex-direction:column;align-items:flex-end}
 .kc .kl{align-self:flex-end;min-width:24px;text-align:center}
@@ -82,7 +86,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #pal .pn{font:400 10px/1 "Space Mono",monospace;color:#c9ccd1;white-space:nowrap;pointer-events:none}
 #pal .pi:hover button,#pal button:focus-visible{outline:2px solid #ff4f1f;outline-offset:2px}
 #pal canvas{width:34px;height:34px;pointer-events:none}
-#pal hr{grid-column:1/-1;border:0;height:4px}
+#pal .pg{grid-column:1/-1;font:700 10px/1 "Space Mono",monospace;color:#ff4f1f;text-transform:uppercase;letter-spacing:.08em;padding:8px 2px 0;border-top:1px solid #3a4049}
+#pal .pg:first-child{border-top:0;padding-top:0}
 
 #tb{position:fixed;right:14px;top:14px;z-index:10;display:flex;gap:8px;padding:8px;border-radius:30px;background:#2a2f36}
 #tb button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#ededeb;background:#000}
@@ -757,8 +762,10 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
   },
   press: m => ({ move: (dx, dy) => nudge(m, 'vol', -dy / 150) }) };
 
-const PAL = [['clock', 'steps', 'beats', 'dice'], ['osc', 'noise', 'kick', 'snare', 'hat'], ['env', 'lfo', 'dial', 'slider'],
-  ['filter', 'amp', 'crush', 'gain'], ['echo', 'space', 'out']];
+// palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
+const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'noise', 'kick', 'snare', 'hat']],
+  ['control', ['env', 'lfo', 'dice', 'dial', 'slider']], ['shape', ['filter', 'amp', 'crush']],
+  ['effects', ['echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
 D.clock.enc = ['bpm'];
 D.osc.enc = ['freq', 'wave'];
@@ -1402,6 +1409,40 @@ const LBL = { bpm: 'bpm', freq: 'pitch', level: 'level', a: 'rise', d: 'fall', s
 const INL = { clock: 'clock', dice: 'shuffle', reset: 'restart', rhythm: 'new rhythm', hit: 'hit', notes: 'notes', gate: 'gate', in: 'in', ctl: 'open' };
 const OUTL = { out: 'out', env: 'env', pitch: 'notes', gate: 'gate', r0: 'kick', r1: 'snare', r2: 'hat',
   d16: '/16', d8: '/8', d4: '/4', d2: '/2', x1: '×1', x2: '×2', x4: '×4', x8: '×8', x16: '×16' };
+/* ---------------- mixer: 6 channels, each with level + pan, stereo out ---------------- */
+{ const N = 6, pan = { min: -1, max: 1, v: 0, fmt: v => Math.abs(v) < 0.03 ? 'centre' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100) };
+  D.mixer = { name: 'Mixer — level and left/right place for each sound', w: 132, h: 34, th: 'k', strips: N, params: {}, pin: [],
+    ins: [], outs: [{ id: 'out', k: 'audio' }] };
+  for (let k = 1; k <= N; k++) { D.mixer.params['l' + k] = { min: 0, max: 1.2, v: 0.8, ...pct }; D.mixer.params['p' + k] = { ...pan };
+    D.mixer.pin.push('l' + k, 'p' + k); D.mixer.ins.push({ id: 'in' + k, k: 'audio', strip: k }); LBL['l' + k] = 'level'; LBL['p' + k] = 'pan'; }
+  D.mixer.build = c => { const sum = c.createGain(), A = { nodes: [sum], ins: {}, outs: { out: [sum] }, params: {}, ch: [] };
+    for (let k = 1; k <= N; k++) { const g = c.createGain(), pn = c.createStereoPanner(), an = meter(c, g); g.connect(pn); pn.connect(sum);
+      A.ins['in' + k] = [g, 0]; A.params['l' + k] = g.gain; A.params['p' + k] = pn.pan; A.nodes.push(g, pn, an); A.ch.push(an); }
+    A.an = meter(c, sum); A.nodes.push(A.an); return A; };
+  // the stereo field: each channel is a numbered dot placed by its pan, bigger when louder
+  D.mixer.draw = (g, m, W, H) => { const y = H / 2, x0 = 12, x1 = W - 12;
+    g.fillStyle = '#2a2a2c'; g.fillRect(x0, y - 1, x1 - x0, 2); g.fillRect(W / 2 - 1, y - 7, 2, 14);
+    num(g, 'L', 3, y + 1, '#777', 9, 'center'); num(g, 'R', W - 3, y + 1, '#777', 9, 'center');
+    for (let k = 1; k <= N; k++) { const used = cables.some(c => c.t[0] === m.id && c.t[1] === 'in' + k); if (!used) continue;
+      const lv = clamp(rms(m.A?.ch[k - 1]) * 3), x = x0 + (x1 - x0) * nv(m, 'p' + k), r = 4 + 7 * lv;
+      g.globalAlpha = 0.85; disc(g, x, y, r, lv > 0.02 ? O : '#555'); g.globalAlpha = 1; num(g, String(k), x, y + 1, '#fff', 9, 'center'); } };
+}
+/* ---------------- switch: slide between input A and input B (0 = only A, 1 = only B) ---------------- */
+D.xfade = { name: 'Switch — slide between A and B: left is only A, right is only B', w: 120, h: 40, th: 'g', cls: 'xy',
+  params: { pos: { min: 0, max: 1, v: 0, fmt: v => v < 0.005 ? 'A' : v > 0.995 ? 'B' : `A ${Math.round((1 - v) * 100)} · B ${Math.round(v * 100)}` } },
+  pin: ['pos'], ins: [{ id: 'a', k: 'audio' }, { id: 'b', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  // one control value drives both sides: B gets pos, A gets 1 - pos (through an inverter), so a cable into "slide" moves both
+  build(c) { const k = c.createConstantSource(), inv = c.createGain(), ga = c.createGain(), gb = c.createGain(), sum = c.createGain();
+    k.offset.value = 0; k.start(); inv.gain.value = -1; ga.gain.value = 1; gb.gain.value = 0;
+    k.connect(gb.gain); k.connect(inv); inv.connect(ga.gain); ga.connect(sum); gb.connect(sum);
+    return { nodes: [k, inv, ga, gb, sum], ins: { a: [ga, 0], b: [gb, 0] }, outs: { out: [sum] }, params: { pos: k.offset } }; },
+  draw(g, m, W, H) { const n = nv(m, 'pos'), x0 = 16, x1 = W - 16, x = x0 + (x1 - x0) * n, y = H / 2;
+    g.fillStyle = '#8d8d92'; g.fillRect(x0, y - 2, x1 - x0, 4);
+    g.fillStyle = '#000'; g.fillRect(x0, y - 2, x - x0, 4);
+    num(g, 'A', 5, y + 1, n < 0.5 ? '#000' : '#6a6a6e', 11, 'center'); num(g, 'B', W - 5, y + 1, n > 0.5 ? '#000' : '#6a6a6e', 11, 'center');
+    disc(g, x, y, 9, O); g.fillStyle = '#fff'; g.fillRect(x - 1, y - 5, 2, 10); },
+  press: (m, x, y, W) => { const f = xx => setN(m, 'pos', clamp((xx - 16) / (W - 32))); f(x); return { move: (dx, dy, xx) => f(xx), abs: 1 }; } };
+D.xfade.enc = null; LBL.pos = 'slide'; INL.a = 'A'; INL.b = 'B'; OUTL.out ||= 'out';
 // signal flows left -> right: inputs in a column on the left, outputs on the right, a parameter's input just left of its knob
 function renderObj(m) {
   const d = D[m.type], el = h('div', 'obj'); el.dataset.mid = m.id; m.el = el; el.title = d.name;
@@ -1409,7 +1450,8 @@ function renderObj(m) {
   el.append(h('div', 'nm', d.name.split(' — ')[0].toLowerCase()));
   const bd = h('div', 'bd'), mid = h('div', 'mid'); el.append(bd);
   const ins = inlets(m.type), place = new Set([...(d.enc || []), ...Object.keys(d.opts || {})]);
-  const rin = new Set(Object.values(d.rowIn || {})), left = ins.filter(p => (!p.p || !place.has(p.p)) && !rin.has(p.id));
+  if (d.strips) for (const id of d.pin) place.add(id);
+  const rin = new Set(Object.values(d.rowIn || {})), left = ins.filter(p => (!p.p || !place.has(p.p)) && !rin.has(p.id) && !p.strip);
   if (left.length) { const c = h('div', 'io ins'); for (const p of left) c.append(port(m, p, 'in', p.p ? LBL[p.p] || p.p : INL[p.id] || p.id)); bd.append(c); }
   bd.append(mid);
   const cv = h('canvas', d.cls || ''); const dpr = devicePixelRatio || 1;
@@ -1426,6 +1468,17 @@ function renderObj(m) {
       e.title = (LBL[id] || id) + ' — drag up/down, double-click resets'; m.enc[id] = e;
       top.append(e); col.append(top, h('span', 'kl', LBL[id] || id)); row.append(col); });
     mid.append(row); }
+  // mixer strips: input, channel number, level knob, pan knob — one row per channel
+  if (d.strips) { const box = h('div', 'strips'); m.enc ||= {};
+    for (let k = 1; k <= d.strips; k++) { const row = h('div', 'strip'), pin = ins.find(q => q.id === 'in' + k);
+      row.append(jackEl0(m, pin, 'in'), h('span', 'pl sn', String(k)));
+      ['l' + k, 'p' + k].forEach((id, i) => { const col = h('div', 'kc'), top = h('div', 'kr'), c = T.E[i], p = ins.find(q => q.p === id);
+        if (p) top.append(jackEl0(m, p, 'in'));
+        const e = h('div', 'enc', '<b></b>'); e.dataset.p = id; e.style.setProperty('--c', c); e.style.setProperty('--tk', lumDark(c) ? '#fff' : '#000');
+        e.title = `channel ${k} ${LBL[id]} — drag up/down, double-click resets`; m.enc[id] = e;
+        top.append(e); col.append(top, h('span', 'kl', LBL[id])); row.append(col); });
+      box.append(row); }
+    mid.append(box); }
   if (d.outs?.length) { const c = h('div', 'io outs'); for (const p of d.outs) c.append(port(m, p, 'out', OUTL[p.id] || p.id)); bd.append(c); }
   el.append(h('button', 'del', '×'));
   el.style.left = m.x + 'px'; el.style.top = m.y + 'px';
@@ -1518,6 +1571,22 @@ function cableAt(x, y) { const b = document.body; b.classList.remove('patching')
 function endPatching() { document.body.classList.remove('patching'); world.querySelectorAll('.jack.ok,.jack.no').forEach(j => j.classList.remove('ok', 'no')); }
 
 let drag = null, mdrag = null, chit = null, ztop = 1, sel = null;
+// jacks get tiny when zoomed out and cables lie on top of them: find the nearest jack within a screen-space radius
+const jackR = () => 12 * Math.max(1, view.z);
+function nearJack(x, y, r = jackR(), dir) { let best = null, bd = r;
+  for (const j of world.querySelectorAll('.jack')) { if (dir && j.dataset.dir !== dir) continue;
+    const b = j.getBoundingClientRect(), d = Math.hypot(b.left + b.width / 2 - x, b.top + b.height / 2 - y); if (d < bd) { bd = d; best = j; } }
+  return best; }
+function grabJack(j, e) { e.preventDefault(); e.stopPropagation(); const { mid, pid, dir } = j.dataset; const o = M.get(mid)?.el; if (o) o.style.zIndex = ++ztop;
+  if (dir === 'in') { const c = [...cables].reverse().find(c => c.t[0] === mid && c.t[1] === pid);
+    if (c) { removeCable(c); return beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); } }
+  beginCable({ mid, pid, dir }, e.clientX, e.clientY); }
+addEventListener('pointerdown', e => {
+  if (e.button || e.target.closest('#pal,#tb,#pmenu,.del')) return;
+  // a real control under the pointer wins unless the pointer is right on a jack
+  const ctl = e.target.closest('.enc,button,canvas'), j = e.target.closest('.jack') || (!ctl ? nearJack(e.clientX, e.clientY) : null);
+  if (j) grabJack(j, e);
+}, true);
 function select(m) { sel?.el.classList.remove('sel'); sel = m; m?.el.classList.add('sel'); }
 world.addEventListener('pointerdown', e => {
   const o = e.target.closest('.obj'); if (!o) return;
@@ -1545,10 +1614,14 @@ world.addEventListener('pointerdown', e => {
 CG.addEventListener('pointerdown', e => {
   const g = e.target.closest('g[data-i]'); if (!g) return; e.stopPropagation();
   const c = cables[+g.dataset.i], b = jackPos(c.t[0], c.t[1], 'in');
-  if (b && Math.hypot(b[0] - e.clientX, b[1] - e.clientY) < 16) { removeCable(c); return beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); }
   chit = { c, x: e.clientX, y: e.clientY };
 });
 addEventListener('pointermove', e => {
+  // pulling a cable: the end nearer to where you grabbed it comes loose
+  if (chit && Math.hypot(e.clientX - chit.x, e.clientY - chit.y) > 5) { const c = chit.c; chit = null;
+    const a = jackPos(c.f[0], c.f[1], 'out'), b = jackPos(c.t[0], c.t[1], 'in');
+    const nearIn = !a || (b && Math.hypot(b[0] - e.clientX, b[1] - e.clientY) <= Math.hypot(a[0] - e.clientX, a[1] - e.clientY));
+    removeCable(c); nearIn ? beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY) : beginCable({ mid: c.t[0], pid: c.t[1], dir: 'in' }, e.clientX, e.clientY); }
   if (cdrag) { cdrag.pt = [e.clientX, e.clientY]; drawCables(); cdrag.over = cableAt(e.clientX, e.clientY);
     if (cdrag.over != null) CG.querySelector(`g[data-i="${cdrag.over}"]`)?.classList.add('drop'); }
   if (drag) {
@@ -1562,7 +1635,8 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', e => {
   if (cdrag) {
-    const j = document.elementFromPoint(e.clientX, e.clientY)?.closest('.jack'), over = j ? null : cableAt(e.clientX, e.clientY); endPatching();
+    const want = cdrag.dir === 'out' ? 'in' : 'out', hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('.jack');
+    const j = hit?.dataset.dir === want ? hit : nearJack(e.clientX, e.clientY, 18 * Math.max(1, view.z), want), over = j ? null : cableAt(e.clientX, e.clientY); endPatching();
     if (j && j.dataset.dir !== cdrag.dir) { const o = cdrag.dir === 'out' ? cdrag : j.dataset, i = cdrag.dir === 'out' ? j.dataset : cdrag; addCable([o.mid, o.pid], [i.mid, i.pid]); }
     else if (over != null) {
       // dropped on a cable: the dragged end takes its place (a new source for its input, or a new input for its source)
@@ -1599,8 +1673,8 @@ addEventListener('wheel', e => { if (e.target.closest('#pal')) return; e.prevent
 /* palette: click to add at centre, or drag onto the canvas */
 const pal = document.getElementById('pal');
 const toWorld = (cx, cy) => [(cx - view.x) / view.z, (cy - view.y) / view.z];
-PAL.forEach((grp, gi) => {
-  if (gi) pal.append(h('hr'));
+PAL.forEach(([title, grp]) => {
+  pal.append(h('div', 'pg', title));
   for (const t of grp) {
     const d = D[t], b = h('button'); b.title = d.name.split(' — ')[0]; b.setAttribute('aria-label', b.title);
     const cv = h('canvas'), dpr = devicePixelRatio || 1; cv.width = cv.height = 34 * dpr; b.append(cv); b.style.background = TH[d.th].bg;
