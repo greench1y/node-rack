@@ -33,6 +33,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .obj canvas.xy{cursor:move}
 .obj canvas.pt{cursor:pointer}
 .opts{display:flex;gap:4px;justify-content:center;align-items:center;margin-top:10px}
+.act{display:block;margin:10px auto 0;padding:0 12px;height:24px;border-radius:12px;background:var(--mu);color:var(--fg);font:700 11px/24px "Space Mono",monospace;white-space:nowrap}
+.act:hover,.act:focus-visible{background:#ff4f1f;color:#fff;outline:none}
 .opts button{flex:1;min-width:30px;max-width:40px;height:24px;border-radius:12px;background:var(--mu);color:var(--fg);display:grid;place-items:center}
 .opts button:hover{outline:2px solid var(--fg);outline-offset:-2px}
 .opts button.on{background:#ff4f1f;color:#fff}
@@ -1442,6 +1444,15 @@ D.xfade = { name: 'Switch — slide between A and B: left is only A, right is on
     num(g, 'A', 5, y + 1, n < 0.5 ? '#000' : '#6a6a6e', 11, 'center'); num(g, 'B', W - 5, y + 1, n > 0.5 ? '#000' : '#6a6a6e', 11, 'center');
     disc(g, x, y, 9, O); g.fillStyle = '#fff'; g.fillRect(x - 1, y - 5, 2, 10); },
   press: (m, x, y, W) => { const f = xx => setN(m, 'pos', clamp((xx - 16) / (W - 32))); f(x); return { move: (dx, dy, xx) => f(xx), abs: 1 }; } };
+// speakers: one click puts a mixer in front and moves every cable from "in" onto its channels
+D.out.actions = [{ label: '+ mixer', title: 'Put a mixer in front: each sound plugged in here gets its own channel with level and pan', run(sp) {
+  const into = cables.filter(c => c.t[0] === sp.id && c.t[1] === 'in');
+  const mx = addObj('mixer', sp.x, sp.y); const w = mx.el.offsetWidth;
+  // the mixer takes the speakers' place; speakers and anything to their right move over to make room
+  const x0 = sp.x; for (const m of M.values()) if (m !== mx && m.x >= x0) { m.x += w + 80; m.el.style.left = m.x + 'px'; }
+  mx.x = x0; mx.y = sp.y; mx.el.style.left = mx.x + 'px'; mx.el.style.top = mx.y + 'px';
+  into.slice(0, D.mixer.strips).forEach((c, i) => { removeCable(c); addCable(c.f, [mx.id, 'in' + (i + 1)]); });
+  addCable([mx.id, 'out'], [sp.id, 'in']); select(mx); drawCables(); save(); } }];
 D.xfade.enc = null; LBL.pos = 'slide'; INL.a = 'A'; INL.b = 'B'; OUTL.out ||= 'out';
 // signal flows left -> right: inputs in a column on the left, outputs on the right, a parameter's input just left of its knob
 function renderObj(m) {
@@ -1479,6 +1490,9 @@ function renderObj(m) {
         top.append(e); col.append(top, h('span', 'kl', LBL[id])); row.append(col); });
       box.append(row); }
     mid.append(box); }
+  // tile actions: plain text buttons under the controls
+  for (const a of d.actions || []) { const b = h('button', 'act', a.label); b.title = a.title; b.setAttribute('aria-label', a.title);
+    b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => a.run(m); mid.append(b); }
   if (d.outs?.length) { const c = h('div', 'io outs'); for (const p of d.outs) c.append(port(m, p, 'out', OUTL[p.id] || p.id)); bd.append(c); }
   el.append(h('button', 'del', '×'));
   el.style.left = m.x + 'px'; el.style.top = m.y + 'px';
@@ -1799,6 +1813,32 @@ const PRESETS = [
       'o13.out > o16.in', 'o15.env > o16.ctl', 'o1.x1 > o17.hit', 'o17.out > o18.in', 'o18.out > o19.k:time',
       'o16.out > o19.in', 'o19.out > o20.in', 'o20.out > o21.in'],
     cols: [['o1', 'o8', 'o17'], ['o2', 'o6', 'o9', 'o14'], ['o3', 'o4', 'o5', 'o7'], ['o12', 'o13', 'o15'], ['o10', 'o16', 'o18'], ['o11', 'o19', 'o20'], ['o21']] },
+
+  { id: 'trills', name: 'trills & echoes', note: '118 bpm · fast trills over a slow chord walk, long echoes, a pumping pad — in the spirit of Rival Consoles',
+    mods: [['o1', 'clock', { bpm: 118 }],
+      // trills: two notes flicking back and forth in 32nds, the pair moving up through the bar
+      ['o2', 'steps', { s0: 0, s1: 2, s2: 0, s3: 2, s4: 0, s5: 2, s6: 0, s7: 2, s8: 3, s9: 5, s10: 3, s11: 5, s12: 7, s13: 5, s14: 3, s15: 2, on: Array(16).fill(1) }],
+      // chord walk under it: one root per bar (i – VI – III – VII)
+      ['o3', 'steps', { s0: 0, s1: -4, s2: 3, s3: -2, len: 4, on: Array(16).fill(1) }],
+      ['o4', 'osc', { freq: 220, wave: 2 }], ['o5', 'env', { a: 0.002, d: 0.09, s: 0.25, r: 0.12 }],
+      ['o6', 'filter', { cutoff: 1100, res: 5 }], ['o7', 'lfo', { rate: 0.05, depth: 0.8, shape: 1 }], ['o8', 'amp', { level: 0 }],
+      ['o9', 'echo', { time: 0.381, fb: 0.72, mix: 0.55 }], ['o10', 'lfo', { rate: 0.15, depth: 0.03 }], ['o11', 'space', { size: 6, mix: 0.4 }],
+      // pad: the chord root, slow swell, pumped by a saw wobble clocked to the beat
+      ['o12', 'osc', { freq: 110, wave: 1 }], ['o13', 'env', { a: 0.8, d: 1, s: 0.7, r: 2.5 }], ['o14', 'amp', { level: 0 }],
+      ['o15', 'lfo', { rate: 2, depth: 0.6, shape: 2 }], ['o16', 'space', { size: 7, mix: 0.6 }],
+      // drums: heavy kick, roomy snare, sixteenth hats with random length, all through a little crush
+      ['o17', 'beats', { pat: [[1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]] }],
+      ['o18', 'kick', { pitch: 50, decay: 0.5, sweep: 0.6, drive: 0.75 }], ['o19', 'snare', { pitch: 200, decay: 0.3, snappy: 0.5, vol: 0.8 }],
+      ['o20', 'hat', { pitch: 0.75, decay: 0.04, vol: 0.35 }], ['o21', 'dice'], ['o22', 'crush', { amt: 0.3 }],
+      ['o24', 'mixer', { l1: 1.2, p1: 0.35, l2: 1.0, p2: -0.4, l3: 0.32, p3: 0 }], ['o25', 'out', { vol: 0.45 }]],
+    cables: ['o1.x8 > o2.clock', 'o1.d4 > o3.clock', 'o2.pitch > o4.notes', 'o3.pitch > o4.notes', 'o2.gate > o5.gate',
+      'o4.out > o6.in', 'o7.out > o6.k:cutoff', 'o5.env > o6.k:cutoff', 'o6.out > o8.in', 'o5.env > o8.ctl',
+      'o8.out > o9.in', 'o10.out > o9.k:time', 'o9.out > o11.in', 'o11.out > o24.in1',
+      'o3.pitch > o12.notes', 'o1.d4 > o13.gate', 'o12.out > o14.in', 'o13.env > o14.ctl', 'o1.x1 > o15.clock', 'o15.out > o14.k:level',
+      'o14.out > o16.in', 'o16.out > o24.in2',
+      'o1.x4 > o17.clock', 'o17.r0 > o18.hit', 'o17.r1 > o19.hit', 'o17.r2 > o20.hit', 'o1.x4 > o21.hit', 'o21.out > o20.k:decay',
+      'o18.out > o22.in', 'o19.out > o22.in', 'o20.out > o22.in', 'o22.out > o24.in3', 'o24.out > o25.in'],
+    cols: [['o1', 'o21', 'o7', 'o10'], ['o2', 'o3', 'o17'], ['o4', 'o5', 'o18', 'o19', 'o20'], ['o6', 'o8', 'o12', 'o13', 'o15'], ['o9', 'o11', 'o14', 'o16', 'o22'], ['o24'], ['o25']] },
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
