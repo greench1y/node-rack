@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Node Rack</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{ --bg:#e6e6e6; --obj:#2b2b2d; --frame:#3a3a3d; --ink:#1d1d1f;
+  --audio:#e9d35b; --cv:#5aa9ff; --gate:#8c8c90; }
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font:500 12px/1.2 "Inter","SF Pro Text",system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+#vp{position:fixed;inset:0;overflow:hidden;cursor:default;
+  background-color:#434a54;background-image:radial-gradient(#535b66 1.3px,transparent 1.4px);background-size:22px 22px}
+#vp.panning{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#cables{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;overflow:visible;z-index:2}
+#cables path{fill:none;stroke-linecap:round}
+#cables .hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+#cables g:hover .w,#cables g.drop .w{stroke-width:3.5}
+#cables g.drop .w{stroke:#ff4f1f}
+#cables .tmp{opacity:.85}
+.patching #cables .hit{pointer-events:none}
+
+/* tile: one flat colour, big radius; knobs = solid circles with a tick */
+.obj{position:absolute;padding:14px;border-radius:28px;background:#000;cursor:grab}
+.obj.sel{outline:3px solid #ff4f1f;outline-offset:4px}
+.obj canvas{display:block;cursor:ns-resize;touch-action:none}
+.obj canvas.xy{cursor:move}
+.obj canvas.pt{cursor:pointer}
+.opts{display:flex;gap:4px;justify-content:center;align-items:center;margin-top:10px}
+.opts button{flex:1;min-width:30px;max-width:40px;height:24px;border-radius:12px;background:var(--mu);color:var(--fg);display:grid;place-items:center}
+.opts button:hover{outline:2px solid var(--fg);outline-offset:-2px}
+.opts button.on{background:#ff4f1f;color:#fff}
+.opts button.tx{font:700 10px/1 "Space Mono",monospace}
+.opts.ri .pl{margin-right:2px}
+.obj.synced .enc[data-p="rate"]{opacity:.3}
+.opts svg{width:20px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.encs{display:flex;gap:10px;justify-content:center;margin-top:12px}
+.enc{position:relative;width:24px;height:24px;border-radius:50%;background:var(--c);cursor:ns-resize}
+.enc b{position:absolute;left:50%;top:2px;width:3px;height:9px;margin-left:-1.5px;background:var(--tk)}
+.bd{display:flex;align-items:center;gap:10px}
+.mid{display:flex;flex-direction:column;align-items:center}
+.io{display:flex;flex-direction:column;gap:4px}
+.io.ins{margin-left:-10px;align-items:flex-start}
+.io.outs{margin-right:-10px;align-items:flex-end}
+.pt{display:flex;align-items:center;gap:1px}
+.tb{width:24px;height:24px;flex:none;border-radius:7px;background:var(--mu);color:var(--fg);display:grid;place-items:center;margin-right:5px}
+.tb:hover{background:#ff4f1f;color:#fff}
+.tb svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tb .f{fill:currentColor;stroke:none}
+.tb.hit{animation:hit .35s ease-out}
+@keyframes hit{0%{background:#ff4f1f;color:#fff}}
+.nm{font:700 13px/1 "Space Mono",ui-monospace,monospace;color:var(--fg);margin:-2px 2px 8px;text-align:center;letter-spacing:.01em;pointer-events:none}
+.pl,.kl{font:700 11px/1 "Space Mono",ui-monospace,monospace;color:var(--fg);white-space:nowrap}
+.kl{margin-top:4px}
+.obj canvas{margin:0 auto}
+.kc{display:flex;flex-direction:column;align-items:flex-end}
+.kc .kl{align-self:flex-end;min-width:24px;text-align:center}
+/* a socket: 24px target, drawn as a triangle pointing the way the signal flows (down = in from the top, down = out at the bottom) */
+.jack{position:relative;width:22px;height:22px;flex:none;cursor:crosshair;display:grid;place-items:center;border-radius:6px}
+.jack::after{content:"";width:0;height:0;border-top:6px solid transparent;border-bottom:6px solid transparent;border-left:8px solid var(--k)}
+.jack:hover{background:color-mix(in srgb,var(--k) 22%,transparent)}
+.kr{display:flex;align-items:center}
+.kc .jack{width:14px;margin-left:-4px}
+.patching .jack.no{opacity:.2}
+.patching .jack.ok{animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{50%{background:color-mix(in srgb,var(--k) 40%,transparent)}}
+@media (prefers-reduced-motion:reduce){.patching .jack.ok{animation:none;background:color-mix(in srgb,var(--k) 35%,transparent)}}
+.del{position:absolute;right:-8px;top:-8px;width:22px;height:22px;border-radius:50%;background:#ededeb;color:#000;
+  font:700 14px/22px "Space Mono",monospace;display:none;z-index:1;box-shadow:0 0 0 2.5px #434a54}
+.obj:hover .del{display:block}
+
+#pal{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:grid;grid-template-columns:repeat(2,46px);gap:8px;
+  padding:12px;border-radius:26px;background:#2a2f36;max-height:calc(100vh - 28px);overflow-y:auto}
+#pal button{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;cursor:grab}
+#pal button:hover{outline:2px solid #ff4f1f;outline-offset:2px}
+#pal canvas{width:34px;height:34px;pointer-events:none}
+#pal hr{grid-column:1/-1;border:0;height:4px}
+
+#tb{position:fixed;right:14px;top:14px;z-index:10;display:flex;gap:8px;padding:8px;border-radius:30px;background:#2a2f36}
+#tb button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#ededeb;background:#000}
+#tb button:hover{background:#ededeb;color:#000}
+#tb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tb #play{background:#ff4f1f;color:#fff}
+#tb #play svg{fill:currentColor;stroke:none}
+#tb #play.idle{animation:breathe 1.6s ease-in-out infinite}
+#tb #play.on{background:#ededeb;color:#000}
+@keyframes breathe{50%{box-shadow:0 0 0 7px rgba(255,79,31,.3)}}
+#val{position:fixed;z-index:20;padding:5px 9px;border-radius:10px;background:#ff4f1f;color:#fff;font:700 12px/1.2 "Space Mono",ui-monospace,monospace;
+  pointer-events:none;display:none;font-variant-numeric:tabular-nums}
+#file{display:none}
+</style>
+</head>
+<body>
+<div id="vp"><div id="world"></div></div><svg id="cables"><g id="cg"></g></svg>
+<nav id="pal"></nav>
+<div id="tb">
+  <button id="play" class="idle" title="Sound on / off (Space)"><svg viewBox="0 0 20 20"><path id="pi" d="M5 3l12 7-12 7z"/></svg></button>
+  <button id="bEx" title="Example patch"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
+  <button id="bFit" title="Show everything"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+  <button id="bNew" title="Clear"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg></button>
+  <button id="bExp" title="Save to file"><svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg></button>
+  <button id="bImp" title="Open file"><svg viewBox="0 0 20 20"><path d="M10 13V3M6 7l4-4 4 4M4 17h12"/></svg></button>
+</div>
+<div id="val"></div>
+<input type="file" id="file" accept=".json,application/json">
+<script>
+const WORKLET = '(' + (function () {
+  class Base extends AudioWorkletProcessor {
+    constructor() { super(); this.alive = true;
+      this.port.onmessage = e => { if (e.data === 'kill') this.alive = false; else if (this.msg) this.msg(e.data); }; }
+  }
+  const pv = (a, n) => a.length > 1 ? a[n] : a[0];
+
+  registerProcessor('nr-noise', class extends Base {
+    static get parameterDescriptors() { return [{ name: 'type', defaultValue: 0, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.b = [0, 0, 0, 0, 0, 0, 0]; }
+    process(i, o, p) {
+      const out = o[0][0], pink = p.type[0] > 0.5, b = this.b;
+      for (let n = 0; n < out.length; n++) {
+        const w = Math.random() * 2 - 1;
+        if (!pink) { out[n] = w * 0.5; continue; }
+        b[0] = 0.99886 * b[0] + w * 0.0555179; b[1] = 0.99332 * b[1] + w * 0.0750759;
+        b[2] = 0.969 * b[2] + w * 0.153852; b[3] = 0.8665 * b[3] + w * 0.3104856;
+        b[4] = 0.55 * b[4] + w * 0.5329522; b[5] = -0.7616 * b[5] - w * 0.016898;
+        out[n] = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.11; b[6] = w * 0.115926;
+      }
+      return this.alive;
+    }
+  });
+
+  registerProcessor('nr-clock', class extends Base {
+    static get parameterDescriptors() { return [
+      { name: 'bpm', defaultValue: 120, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.ph = 0; this.last = -1; }
+    // master phase runs over 16 beats; each output is a phase-locked ratio of it (/16 /8 /4 /2 ×1 ×2 ×4 ×8 ×16)
+    process(i, o, p) {
+      const R = [0.0625, 0.125, 0.25, 0.5, 1, 2, 4, 8, 16];
+      const inc = Math.max(1, p.bpm[0]) / 60 / sampleRate, len = o[0][0].length;
+      for (let n = 0; n < len; n++) {
+        this.ph += inc; if (this.ph >= 16) this.ph -= 16;
+        for (let k = 0; k < o.length; k++) { const x = this.ph * R[k]; o[k][0][n] = x - Math.floor(x) < 0.5 ? 1 : 0; }
+      }
+      const g = o[4][0][0];
+      if (g !== this.last) { this.last = g; this.port.postMessage(g); }
+      return this.alive;
+    }
+  });
+
+  registerProcessor('nr-seq', class extends Base {
+    static get parameterDescriptors() {
+      const a = [{ name: 'len', defaultValue: 8, automationRate: 'k-rate' }];
+      for (let k = 0; k < 16; k++) a.push({ name: 's' + k, defaultValue: 0, automationRate: 'k-rate' });
+      return a;
+    }
+    constructor() { super(); this.step = -1; this.prev = false; this.on = Array(16).fill(1); this.v = new Float32Array(16); }
+    msg(d) { if (d && d.on) this.on = d.on; if (d && d.reset) this.step = -1; }
+    edge(x, key) { const hi = !!x && x[0] > 0.5, up = hi && !this[key]; this[key] = hi; return up; }
+    process(i, o, p) {
+      const clk = i[0] && i[0][0], pitch = o[0][0], gate = o[1][0];
+      const len = Math.max(1, Math.min(16, Math.round(p.len[0])));
+      // reset: next clock plays step 1
+      if (this.edge(i[1] && i[1][0], 'p1')) { this.step = -1; this.port.postMessage('reset'); }
+      if (this.edge(i[2] && i[2][0], 'p2')) this.port.postMessage('rnd');
+      if (this.edge(i[3] && i[3][0], 'p3')) this.port.postMessage('rrh');
+      for (let k = 0; k < 16; k++) this.v[k] = p['s' + k][0] / 12;
+      for (let n = 0; n < pitch.length; n++) {
+        const hi = (clk ? clk[n] : 0) > 0.5;
+        if (hi && !this.prev) { this.step = (this.step + 1) % len; this.port.postMessage(this.step); }
+        this.prev = hi;
+        const s = this.step < 0 ? 0 : this.step;
+        pitch[n] = this.v[s]; gate[n] = hi && this.step >= 0 && this.on[s] ? 1 : 0;
+      }
+      return this.alive;
+    }
+  });
+
+  registerProcessor('nr-adsr', class extends Base {
+    static get parameterDescriptors() {
+      return ['a', 'd', 's', 'r'].map((name, k) => ({ name, defaultValue: [0.01, 0.2, 0.5, 0.4][k], automationRate: 'k-rate' }));
+    }
+    constructor() { super(); this.v = 0; this.st = 0; this.prev = false; }
+    process(i, o, p) {
+      const g = i[0] && i[0][0], out = o[0][0];
+      const A = Math.max(0.001, p.a[0]), D = Math.max(0.001, p.d[0]), S = p.s[0], R = Math.max(0.001, p.r[0]);
+      const ai = 1 / (A * sampleRate), dk = Math.exp(-1 / (D * sampleRate * 0.3)), rk = Math.exp(-1 / (R * sampleRate * 0.3));
+      for (let n = 0; n < out.length; n++) {
+        const hi = (g ? g[n] : 0) > 0.5;
+        if (hi && !this.prev) this.st = 1;
+        if (!hi && this.prev) this.st = 0;
+        this.prev = hi;
+        if (this.st === 1) { this.v += ai; if (this.v >= 1) { this.v = 1; this.st = 2; } }
+        else if (this.st === 2) this.v = S + (this.v - S) * dk;
+        else this.v *= rk;
+        out[n] = this.v;
+      }
+      return this.alive;
+    }
+  });
+
+  registerProcessor('nr-sh', class extends Base {
+    constructor() { super(); this.h = 0; this.prev = false; }
+    process(i, o) {
+      const sig = i[0] && i[0][0], tr = i[1] && i[1][0], out = o[0][0];
+      for (let n = 0; n < out.length; n++) {
+        const hi = (tr ? tr[n] : 0) > 0.5;
+        if (hi && !this.prev) { this.h = sig ? sig[n] : Math.random() * 2 - 1; this.port.postMessage(this.h); }
+        this.prev = hi; out[n] = this.h;
+      }
+      return this.alive;
+    }
+  });
+
+  // CV -> any knob / toggle. n = base + amt * cv in the knob's normalized 0..1 space.
+  // param mode: writes the mapped value as audio into the target AudioParam (whose own value is 0).
+  // msg mode: posts the mapped value / option index to the main thread (wave shapes, IR size...).
+  registerProcessor('nr-map', class extends Base {
+    static get parameterDescriptors() { return [
+      { name: 'base', defaultValue: 0, automationRate: 'k-rate' },
+      { name: 'amt', defaultValue: 0.5, automationRate: 'k-rate' }]; }
+    constructor(o) { super(); Object.assign(this, o.processorOptions); this.cnt = 0; this.lastQ = null; this.sent = null;
+      this.ratio = this.exp ? this.max / this.min : 0; }
+    val(n) { let v = this.exp ? this.min * Math.pow(this.ratio, n) : this.min + n * (this.max - this.min);
+      if (this.step) v = Math.round(v / this.step) * this.step; return v; }
+    process(i, o, p) {
+      const x = i[0] && i[0][0], out = o[0][0], b = p.base[0], a = p.amt[0];
+      let n = b + a * (x ? x[0] : 0); n = n < 0 ? 0 : n > 1 ? 1 : n;
+      if (this.count) {
+        const q = Math.min(this.count - 1, Math.floor(n * this.count));
+        if (q !== this.lastQ) { this.lastQ = q; this.port.postMessage({ q }); }
+        out.fill(0);
+      } else if (this.mode === 'param') {
+        for (let k = 0; k < out.length; k++) { let m = b + a * (x ? x[k] : 0); m = m < 0 ? 0 : m > 1 ? 1 : m; out[k] = this.val(m); }
+      } else out.fill(0);
+      if ((this.cnt += out.length) >= 2048) {
+        this.cnt = 0;
+        if (this.count) this.port.postMessage({ v: n });
+        else { const v = this.val(n), msg = { v: n }; if (this.mode !== 'param' && v !== this.sent) { msg.q = v; this.sent = v; } this.port.postMessage(msg); }
+      }
+      return this.alive;
+    }
+  });
+
+  // LFO: sine / tri / saw / square / random steps (new random value every cycle)
+  registerProcessor('nr-lfo', class extends Base {
+    static get parameterDescriptors() { return [
+      { name: 'rate', defaultValue: 1 },
+      { name: 'shape', defaultValue: 0, automationRate: 'k-rate' }]; }
+    // input 0 = clock (when ticking, one wave per tick, phase-locked), input 1 = restart
+    constructor() { super(); this.ph = 0; this.r = Math.random() * 2 - 1; this.t = 0; this.lt = -1e9; this.per = 0; this.tick = 0;
+      this.cp = false; this.rp = false; this.hz = 0; }
+    msg(d) { if (d && d.reset) { this.ph = 0; this.tick = 0; this.r = Math.random() * 2 - 1; } }
+    process(i, o, p) {
+      const out = o[0][0], sh = Math.round(p.shape[0]), ra = 1;
+      const ck = i[0] && i[0][0], rs = i[1] && i[1][0];
+      for (let n = 0; n < out.length; n++, this.t++) {
+        const c = !!ck && ck[n] > 0.5, r = !!rs && rs[n] > 0.5;
+        if (c && !this.cp) { const per = this.t - this.lt; this.per = per < sampleRate * 8 ? per : 0; this.lt = this.t; this.tick++;
+          if (this.per) { const x = this.tick * ra, np = x - Math.floor(x); if (np < this.ph - 0.5) this.r = Math.random() * 2 - 1; this.ph = np; } }
+        if (r && !this.rp) { this.ph = 0; this.tick = 0; this.r = Math.random() * 2 - 1; }
+        this.cp = c; this.rp = r;
+        const sy = this.per && this.t - this.lt < this.per * 2.5;
+        this.ph += sy ? ra / this.per : pv(p.rate, n) / sampleRate;
+        if (this.ph >= 1) { this.ph -= Math.floor(this.ph); this.r = Math.random() * 2 - 1; }
+        else if (this.ph < 0) this.ph += 1;
+        const x = this.ph;
+        out[n] = sh === 0 ? Math.sin(2 * Math.PI * x) : sh === 1 ? 1 - 4 * Math.abs(x - 0.5) :
+          sh === 2 ? 2 * x - 1 : sh === 3 ? (x < 0.5 ? 1 : -1) : this.r;
+      }
+      const hz = this.per && this.t - this.lt < this.per * 2.5 ? ra * sampleRate / this.per : 0;
+      if (Math.abs(hz - this.hz) > this.hz * 0.01 + 1e-6) { this.hz = hz; this.port.postMessage({ hz }); }
+      return this.alive;
+    }
+  });
+
+  // ---- drums: each fires on a rising edge (> 0.5) at input 0 ----
+  class Drum extends Base {
+    constructor() { super(); this.t = 1e9; this.prev = false; }
+    trig(x, n) { const hi = !!x && x[n] > 0.5; const up = hi && !this.prev; this.prev = hi; if (up) { this.t = 0; this.port.postMessage(1); } return up; }
+  }
+  registerProcessor('nr-kick', class extends Drum {
+    static get parameterDescriptors() { return [
+      { name: 'pitch', defaultValue: 50, automationRate: 'k-rate' }, { name: 'decay', defaultValue: 0.5, automationRate: 'k-rate' },
+      { name: 'sweep', defaultValue: 0.5, automationRate: 'k-rate' }, { name: 'drive', defaultValue: 0.2, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.ph = 0; }
+    process(i, o, p) {
+      const x = i[0] && i[0][0], out = o[0][0], f0 = Math.max(20, p.pitch[0]), dec = Math.max(0.02, p.decay[0]),
+        sw = p.sweep[0], dr = 1 + p.drive[0] * 6, norm = Math.tanh(dr);
+      for (let n = 0; n < out.length; n++) {
+        if (this.trig(x, n)) this.ph = 0;
+        const t = this.t, env = Math.exp(-t / dec);
+        if (env < 1e-4) { out[n] = 0; continue; }
+        this.ph += f0 * (1 + sw * 6 * Math.exp(-t / 0.035)) / sampleRate;
+        const click = t < 0.002 ? (Math.random() * 2 - 1) * (1 - t / 0.002) * 0.3 : 0;
+        out[n] = Math.tanh((Math.sin(2 * Math.PI * this.ph) * env + click) * dr) / norm;
+        this.t += 1 / sampleRate;
+      }
+      return this.alive;
+    }
+  });
+  registerProcessor('nr-snare', class extends Drum {
+    static get parameterDescriptors() { return [
+      { name: 'tone', defaultValue: 180, automationRate: 'k-rate' }, { name: 'decay', defaultValue: 0.25, automationRate: 'k-rate' },
+      { name: 'snappy', defaultValue: 0.6, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.ph = 0; this.lp = 0; }
+    process(i, o, p) {
+      const x = i[0] && i[0][0], out = o[0][0], f0 = Math.max(40, p.tone[0]), dec = Math.max(0.02, p.decay[0]), sn = p.snappy[0];
+      for (let n = 0; n < out.length; n++) {
+        if (this.trig(x, n)) this.ph = 0;
+        const t = this.t, ne = Math.exp(-t / dec), be = Math.exp(-t / (dec * 0.5));
+        if (ne < 1e-4) { out[n] = 0; continue; }
+        this.ph += f0 * (1 + 0.5 * Math.exp(-t / 0.01)) / sampleRate;
+        const w = Math.random() * 2 - 1; this.lp += (w - this.lp) * 0.2; const hp = w - this.lp;   // brighter noise
+        out[n] = (Math.sin(2 * Math.PI * this.ph) * be * (1 - sn) * 0.9 + hp * ne * sn * 2.5) * 0.3;   // was too loud next to kick and hat
+        this.t += 1 / sampleRate;
+      }
+      return this.alive;
+    }
+  });
+  registerProcessor('nr-hat', class extends Drum {
+    static get parameterDescriptors() { return [
+      { name: 'decay', defaultValue: 0.06, automationRate: 'k-rate' }, { name: 'tone', defaultValue: 0.6, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.ph = new Float64Array(6); this.y1 = 0; this.y2 = 0; this.x1 = 0; this.x2 = 0; }
+    process(i, o, p) {
+      const F = [205.3, 304.4, 369.6, 522.7, 540, 800];   // six detuned squares: metallic body
+      const x = i[0] && i[0][0], out = o[0][0], dec = Math.max(0.005, p.decay[0]), tone = Math.min(1, Math.max(0, p.tone[0]));
+      const a = Math.exp(-2 * Math.PI * (3000 + tone * 7000) / sampleRate);
+      for (let n = 0; n < out.length; n++) {
+        this.trig(x, n);
+        const t = this.t, env = Math.exp(-t / dec);
+        let m = 0; for (let k = 0; k < 6; k++) { this.ph[k] = (this.ph[k] + F[k] / sampleRate) % 1; m += this.ph[k] < 0.5 ? 1 : -1; }
+        const src = m / 6 * 0.5 + (Math.random() * 2 - 1) * 0.5;
+        // two one-pole high-passes
+        const h1 = a * (this.y1 + src - this.x1); this.x1 = src; this.y1 = h1;
+        const h2 = a * (this.y2 + h1 - this.x2); this.x2 = h1; this.y2 = h2;
+        out[n] = env < 1e-4 ? 0 : h2 * env * 2.2;
+        this.t += 1 / sampleRate;
+      }
+      return this.alive;
+    }
+  });
+
+  registerProcessor('nr-fold', class extends Base {
+    static get parameterDescriptors() { return [
+      { name: 'fold', defaultValue: 1, minValue: 0, maxValue: 20 },
+      { name: 'bias', defaultValue: 0, minValue: -2, maxValue: 2 }]; }
+    process(i, o, p) {
+      const x = i[0] && i[0][0], out = o[0][0];
+      for (let n = 0; n < out.length; n++) {
+        const s = (x ? x[n] : 0) * pv(p.fold, n) + pv(p.bias, n);
+        out[n] = Math.sin(s * Math.PI / 2);
+      }
+      return this.alive;
+    }
+  });
+
+  // 3-row x 16-step trigger grid
+  registerProcessor('nr-grid', class extends Base {
+    constructor() { super(); this.pat = [[], [], []]; this.step = -1; this.prev = false; this.pd = false; }
+    msg(d) { if (d && d.pat) this.pat = d.pat; }
+    process(i, o) {
+      const clk = i[0] && i[0][0], len = o[0][0].length, dz = i[1] && i[1][0];
+      const dh = !!dz && dz[0] > 0.5; if (dh && !this.pd) this.port.postMessage('rnd'); this.pd = dh;
+      for (let n = 0; n < len; n++) {
+        const hi = (clk ? clk[n] : 0) > 0.5;
+        if (hi && !this.prev) { this.step = (this.step + 1) % 16; this.port.postMessage(this.step); }
+        this.prev = hi;
+        for (let r = 0; r < 3; r++) o[r][0][n] = hi && this.step >= 0 && this.pat[r][this.step] ? 1 : 0;
+      }
+      return this.alive;
+    }
+  });
+  // bit + rate reduction
+  registerProcessor('nr-crush', class extends Base {
+    static get parameterDescriptors() { return [{ name: 'amt', defaultValue: 0.3 }]; }
+    constructor() { super(); this.h = 0; this.c = 0; }
+    process(i, o, p) {
+      const x = i[0] && i[0][0], out = o[0][0], a = Math.min(1, Math.max(0, p.amt[0]));
+      const q = Math.pow(2, 15 - a * 13), ds = 1 + Math.floor(a * a * 28);
+      for (let n = 0; n < out.length; n++) {
+        if (this.c++ % ds === 0) this.h = Math.round((x ? x[n] : 0) * q) / q;
+        out[n] = this.h;
+      }
+      return this.alive;
+    }
+  });
+}).toString() + ')()';
+
+/* ---------------- audio helpers ---------------- */
+let ctx = null, master = null, running = false;
+const tgt = (p, v) => p.setTargetAtTime(v, ctx.currentTime, 0.012);
+const wk = (c, name, o = {}) => new AudioWorkletNode(c, name, {
+  numberOfInputs: o.ni ?? 1, numberOfOutputs: o.no ?? 1,
+  outputChannelCount: Array(o.no ?? 1).fill(1), channelCount: 1, channelCountMode: 'explicit', parameterData: o.pd || {} });
+const P = (w, ids) => Object.fromEntries(ids.map(i => [i, w.parameters.get(i)]));
+function ir(c, sec) {
+  const len = Math.floor(c.sampleRate * sec), b = c.createBuffer(2, len, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+  return b;
+}
+const WAVES = ['sine', 'triangle', 'sawtooth', 'square'];
+function xfade(c, wet, dry) {
+  const k = c.createConstantSource(), inv = c.createGain(); inv.gain.value = -1;
+  wet.gain.value = 0; dry.gain.value = 1; k.connect(wet.gain); k.connect(inv); inv.connect(dry.gain); k.start();
+  return { param: k.offset, nodes: [k, inv] };
+}
+const meter = (c, node) => { const a = c.createAnalyser(); a.fftSize = 512; node.connect(a); return a; };
+// click on a drum / die: a short pulse into its trigger input
+function tapper(c, dest, idx = 0) { const k = c.createConstantSource(); k.offset.value = 0; k.start(); k.connect(dest, 0, idx);
+  return { node: k, fire() { const t = c.currentTime; k.offset.setValueAtTime(1, t); k.offset.setValueAtTime(0, t + 0.03); } }; }
+
+/* ---------------- colors & drawing ---------------- */
+// OP-1 style: four encoder colours; a parameter is drawn on screen in the colour of the encoder that turns it
+const C = { blue: '#2f7bff', green: '#22c865', white: '#f2f2f2', orange: '#ff5a1f', yellow: '#ffd23f', cyan: '#46d3e6',
+  pink: '#ff7aa8', purple: '#2f7bff', red: '#ff5a1f', dim: '#262626', bg: '#000' };
+const E = [C.blue, C.green, C.white, C.orange];
+const pcol = (t, id) => { const T = TH[D[t].th], i = (D[t].enc || []).indexOf(id); return i < 0 ? '#9aa0a8' : T.E[i]; };
+const KCOL = { audio: '#ededeb', cv: '#9aa0a8', gate: '#9aa0a8' };
+const ROWC = [C.orange, C.yellow, C.cyan];   // kick, snare, hat — the grid rows use the drums' own colors
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+function rms(an) { if (!an) return 0; const b = rms.b ||= new Float32Array(512); an.getFloatTimeDomainData(b);
+  let s = 0; for (let i = 0; i < 512; i++) s += b[i] * b[i]; return Math.sqrt(s / 512); }
+function last(an) { if (!an) return 0; const b = rms.b ||= new Float32Array(512); an.getFloatTimeDomainData(b); return b[511]; }
+function hatch(g, x, y, w, h, col) {
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.strokeStyle = col; g.lineWidth = 1.5;
+  for (let k = -h; k < w; k += 5) { g.beginPath(); g.moveTo(x + k, y + h); g.lineTo(x + k + h, y); g.stroke(); }
+  g.restore();
+}
+function waveY(shape, x) {   // x 0..1 -> -1..1
+  x = x - Math.floor(x);
+  return shape === 0 ? Math.sin(2 * Math.PI * x) : shape === 1 ? 1 - 4 * Math.abs(x - 0.5) : shape === 2 ? 2 * x - 1 :
+    shape === 3 ? (x < 0.5 ? 1 : -1) : [0.6, -0.3, 0.9, -0.8, 0.2, -0.6, 0.7, -0.1][Math.floor(x * 8)];
+}
+
+/* ---------------- params ----------------
+   spec {min,max,v,exp,step,o:count,u}. A normalized value 0..1 is what faces draw and drag. */
+const toN = (k, v) => k.o ? (v + 0.5) / k.o : k.exp ? Math.log(v / k.min) / Math.log(k.max / k.min) : (v - k.min) / (k.max - k.min);
+function fromN(k, n) {
+  n = clamp(n);
+  if (k.o) return Math.min(k.o - 1, Math.floor(n * k.o));
+  let v = k.exp ? k.min * Math.pow(k.max / k.min, n) : k.min + n * (k.max - k.min);
+  if (k.step) v = Math.round(v / k.step) * k.step;
+  return v;
+}
+function fmt(k, v) {
+  if (k.fmt) return k.fmt(v);
+  const a = Math.abs(v), s = a >= 1000 ? (v / 1000).toFixed(1) + 'k' : a >= 100 || k.step ? Math.round(v) + '' : a >= 10 ? v.toFixed(1) : v.toFixed(2);
+  return s + (k.u ? ' ' + k.u : '');
+}
+const pct = { fmt: v => Math.round(v * 100) + '%' };
+
+/* ---------------- object definitions ----------------
+   w,h: face size.  ins: [{id,k}] raw inputs, then pin: params exposed as inlets ('k:<id>').
+   outs: [{id,k,c?}].  build(c,m) -> {nodes, ins, outs, params, set, an, tap}.
+   draw(g,m,W,H,now).  press(m,x,y,W,H) -> {move(dx,dy,x,y)} | 'click' handler via click(m,x,y,W,H). */
+const D = {};
+const nv = (m, id) => m.live?.[id] ?? toN(D[m.type].params[id], m.v[id]);
+const iv = (m, id) => { const k = D[m.type].params[id]; return k.o ? (m.live?.[id] != null ? fromN(k, m.live[id]) : m.v[id]) : fromN(k, nv(m, id)); };
+
+D.clock = { name: 'Tempo — drag to change speed', w: 70, h: 76, cls: '',
+  params: { bpm: { min: 40, max: 240, v: 110, step: 1, u: 'bpm' } }, pin: ['bpm'],
+  outs: [{ id: 'x1', k: 'gate', n: 1 }, { id: 'x2', k: 'gate', n: 2 }, { id: 'x4', k: 'gate', n: 4 }],
+  build(c, m) { const w = wk(c, 'nr-clock', { ni: 0, no: 9 });
+    w.port.onmessage = e => { if (e.data) m.flash = performance.now(); };
+    return { nodes: [w], outs: { x1: [w, 3], x2: [w, 4], x4: [w, 5] }, params: P(w, ['bpm']) }; },
+  draw(g, m, W, H, now) {
+    const cx = W / 2, cy = 32, R = 27, n = nv(m, 'bpm'), f = Math.exp(-(now - (m.flash || -1e9)) / 140);
+    g.lineWidth = 5; g.lineCap = 'round';
+    g.strokeStyle = C.dim; g.beginPath(); g.arc(cx, cy, R, 0.75 * Math.PI, 2.25 * Math.PI); g.stroke();
+    g.strokeStyle = C.blue; g.beginPath(); g.arc(cx, cy, R, 0.75 * Math.PI, (0.75 + 1.5 * n) * Math.PI); g.stroke();
+    g.fillStyle = `rgba(255,255,255,${0.12 + 0.88 * f})`; g.beginPath(); g.arc(cx, cy, 15 + 3 * f, 0, 7); g.fill();
+    // outlet marks: 1, 2, 4 dots = ticks per beat
+    D.clock.outs.forEach((o, i) => { const x = jx(i, 3, W);
+      for (let k = 0; k < o.n; k++) { g.fillStyle = C.white; g.beginPath(); g.arc(x + (k - (o.n - 1) / 2) * 4, H - 4, 1.4, 0, 7); g.fill(); } });
+  },
+  press: (m) => ({ move: (dx, dy) => nudge(m, 'bpm', -dy / 200) }) };
+
+D.steps = { name: 'Melody — drag the bars to set notes, tap the strip to mute, dice = new notes', w: 210, h: 104,
+  params: Object.fromEntries([...Array(16)].map((_, k) => ['s' + k, { min: -12, max: 24, v: 0, step: 1, fmt: v => (v > 0 ? '+' : '') + v }])),
+  ins: [{ id: 'clock', k: 'gate' }, { id: 'dice', k: 'gate' }],
+  outs: [{ id: 'pitch', k: 'cv' }, { id: 'gate', k: 'gate' }],
+  init: v => { v.on = Array(16).fill(1); },
+  build(c, m) { const w = wk(c, 'nr-seq', { ni: 4, no: 2 });
+    w.port.onmessage = e => e.data === 'rnd' ? randNotes(m) : e.data === 'rrh' ? randRhythm(m) : e.data === 'reset' ? (flash(m, 'reset'), m.cur = -1) : typeof e.data === 'number' ? (m.cur = e.data) : 0;
+    w.port.postMessage({ on: m.v.on });
+    return { nodes: [w], ins: { clock: [w, 0], dice: [w, 2] }, outs: { pitch: [w, 0], gate: [w, 1] },
+      params: P(w, [...Array(16)].map((_, k) => 's' + k)), port: w.port }; },
+  draw(g, m, W, H) {
+    const bw = W - 22, cw = bw / 8, top = 4, bot = H - 14;
+    for (let k = 0; k < 8; k++) {
+      const n = nv(m, 's' + k), y = lerp(bot, top, n), on = m.v.on[k], cur = m.cur === k && running;
+      g.fillStyle = '#121212'; g.fillRect(k * cw + 1, top, cw - 2, bot - top);
+      g.globalAlpha = on ? 1 : 0.28; g.fillStyle = cur ? '#ffd2a1' : C.orange;
+      g.fillRect(k * cw + 1, y - 5, cw - 2, 10);
+      g.globalAlpha = 1;
+      rr(g, k * cw + 3, H - 9, cw - 6, 7, 2); g.fillStyle = on ? (cur ? C.white : C.orange) : C.dim; g.fill();
+    }
+    // dice
+    const dx = W - 18; rr(g, dx, 4, 16, 16, 4); g.fillStyle = C.white; g.fill(); g.fillStyle = C.bg;
+    for (const [a, b] of [[4, 4], [12, 12], [12, 4], [4, 12], [8, 8]]) { g.beginPath(); g.arc(dx + a, 4 + b, 1.5, 0, 7); g.fill(); }
+  },
+  press(m, x, y, W, H) {
+    const cw = W / 16, top = 8, bot = H - 18;
+    const col = xx => clamp(Math.floor(xx / cw), 0, 15);
+    if (y > H - 12) { const k = col(x); m.v.on[k] = m.v.on[k] ? 0 : 1; m.A?.port.postMessage({ on: m.v.on }); save(); return null; }
+    const paint = (xx, yy) => { const k = col(xx); setN(m, 's' + k, (bot - yy) / (bot - top)); };
+    paint(x, y);
+    return { move: (dx, dy, xx, yy) => paint(xx, yy), abs: 1 };
+  } };
+
+D.beats = { name: 'Beats — tap cells. Rows: kick, snare, hi-hat', w: 16 * 14 + 6, h: 3 * 17,
+  ins: [{ id: 'clock', k: 'gate' }], outs: ROWC.map((c, r) => ({ id: 'r' + r, k: 'gate', c })),
+  init: v => { v.pat = [[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]]; },
+  build(c, m) { const w = wk(c, 'nr-grid', { ni: 1, no: 3 }); w.port.onmessage = e => m.cur = e.data; w.port.postMessage({ pat: m.v.pat });
+    return { nodes: [w], ins: { clock: [w, 0] }, outs: { r0: [w, 0], r1: [w, 1], r2: [w, 2] }, port: w.port }; },
+  cell: (x, y) => [clamp(Math.floor((x - Math.floor(x / 58) * 2) / 14), 0, 15), clamp(Math.floor(y / 17), 0, 2)],
+  draw(g, m) {
+    for (let r = 0; r < 3; r++) for (let s = 0; s < 16; s++) {
+      const x = s * 14 + Math.floor(s / 4) * 2, y = r * 17, on = m.v.pat[r][s], cur = m.cur === s && running;
+      rr(g, x, y + 1, 12, 15, 2); g.fillStyle = on ? ROWC[r] : cur ? '#333' : '#141414'; g.fill();
+      if (cur && on) { g.fillStyle = 'rgba(255,255,255,.55)'; g.fill(); }
+    }
+  },
+  press(m, x, y) {
+    const [s, r] = D.beats.cell(x, y), to = m.v.pat[r][s] ? 0 : 1;
+    const put = (xx, yy) => { const [s2, r2] = D.beats.cell(xx, yy); if (m.v.pat[r2][s2] === to) return;
+      m.v.pat[r2][s2] = to; m.A?.port.postMessage({ pat: m.v.pat }); save(); };
+    put(x, y); return { move: (dx, dy, xx, yy) => put(xx, yy), abs: 1 };
+  } };
+
+// drums: drag ↔ length, ↕ pitch; tap to hear
+const drum = (name, proc, col, pitch, decay, hidden, icon) => ({ name, w: 60, h: 60, cls: 'xy', col,
+  params: { pitch, decay }, pin: ['pitch', 'decay'], ins: [{ id: 'hit', k: 'gate' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const w = wk(c, proc, { pd: hidden }), t = tapper(c, w), an = meter(c, w);
+    const ps = P(w, [proc === 'nr-hat' ? 'tone' : proc === 'nr-snare' ? 'tone' : 'pitch', 'decay']);
+    return { nodes: [w, t.node, an], ins: { hit: [w, 0] }, outs: { out: [w] }, params: { pitch: Object.values(ps)[0], decay: ps.decay }, an, tap: t }; },
+  draw(g, m, W, H) {
+    const lv = clamp(rms(m.A?.an) * 4), px = 6 + nv(m, 'decay') * (W - 12), py = H - 6 - nv(m, 'pitch') * (H - 12);
+    g.globalAlpha = 0.35 + 0.65 * Math.max(lv, 0.35); icon(g, W, H, col); g.globalAlpha = 1;
+    g.fillStyle = C.blue; g.fillRect(2, py - 1.5, 6, 3); g.fillStyle = C.green; g.fillRect(px - 1.5, H - 8, 3, 6);
+  },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'decay', dx / 150); nudge(m, 'pitch', -dy / 150); } }),
+  click: m => m.A?.tap.fire() });
+D.kick = drum('Kick — drag: ↔ length, ↕ pitch · tap to hear', 'nr-kick', C.red,
+  { min: 30, max: 120, v: 50, exp: 1, u: 'Hz' }, { min: 0.05, max: 1.5, v: 0.45, exp: 1, u: 's' }, { sweep: 0.55, drive: 0.2 },
+  (g, W, H, c) => { g.fillStyle = c; g.beginPath(); g.arc(W / 2, H / 2, 20, 0, 7); g.fill(); g.fillStyle = C.bg; g.beginPath(); g.arc(W / 2, H / 2, 8, 0, 7); g.fill(); });
+D.snare = drum('Snare — drag: ↔ length, ↕ pitch · tap to hear', 'nr-snare', C.yellow,
+  { min: 80, max: 400, v: 180, exp: 1, u: 'Hz' }, { min: 0.05, max: 1, v: 0.22, exp: 1, u: 's' }, { snappy: 0.65 },
+  (g, W, H, c) => { g.strokeStyle = c; g.lineWidth = 4; g.beginPath(); g.arc(W / 2, H / 2, 18, 0, 7); g.stroke();
+    g.lineWidth = 2; g.beginPath(); for (let k = 0; k < 7; k++) g.lineTo(W / 2 - 12 + k * 4, H / 2 + (k % 2 ? -5 : 5)); g.stroke(); });
+D.hat = drum('Hi-hat — drag: ↔ length, ↕ brightness · tap to hear', 'nr-hat', C.cyan,
+  { min: 0, max: 1, v: 0.65, ...pct }, { min: 0.01, max: 1, v: 0.05, exp: 1, u: 's' }, {},
+  (g, W, H, c) => { g.fillStyle = c; for (const dy of [-5, 5]) { g.beginPath(); g.ellipse(W / 2, H / 2 + dy, 21, 5, 0, 0, 7); g.fill(); }
+    g.fillStyle = C.bg; g.fillRect(W / 2 - 1, H / 2 - 14, 2, 28); });
+
+D.osc = { name: 'Tone — drag ↕ pitch', w: 96, h: 60,
+  params: { freq: { min: 20, max: 2000, v: 110, exp: 1, u: 'Hz' }, wave: { o: 4, v: 2 } }, pin: ['freq', 'wave'],
+  ins: [{ id: 'notes', k: 'cv' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const o = c.createOscillator(), n = c.createGain(); n.gain.value = 1200; n.connect(o.detune); o.start();
+    return { nodes: [o, n], ins: { notes: [n, 0] }, outs: { out: [o] }, params: { freq: o.frequency }, set: { wave: i => o.type = WAVES[i] } }; },
+  draw(g, m, W, H) {
+    const cyc = 1 + Math.round(nv(m, 'freq') * 5), sh = iv(m, 'wave');
+    g.strokeStyle = C.blue; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i <= 120; i++) { const x = i / 120; g.lineTo(4 + x * (W - 8), H / 2 - waveY(sh, x * cyc) * (H / 2 - 8)); }
+    g.stroke();
+  },
+  press: m => ({ move: (dx, dy) => nudge(m, 'freq', -dy / 250) }),
+};
+
+D.noise = { name: 'Noise — drag ↕ volume', w: 60, h: 60,
+  params: { level: { min: 0, max: 1, v: 0.4, ...pct }, type: { o: 2, v: 0 } }, pin: ['level', 'type'], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const w = wk(c, 'nr-noise', { ni: 0 }), g = c.createGain(); w.connect(g); const p = P(w, ['type']);
+    return { nodes: [w, g], outs: { out: [g] }, params: { level: g.gain }, set: { type: i => p.type.value = i } }; },
+  draw(g, m, W, H) {
+    const lv = nv(m, 'level'), pink = iv(m, 'type'); g.strokeStyle = pink ? C.green : C.blue; g.lineWidth = 1.5; g.beginPath();
+    for (let x = 4; x < W - 4; x += pink ? 3 : 1.5) g.lineTo(x, H / 2 + (Math.random() * 2 - 1) * lv * (H / 2 - 6));
+    g.stroke();
+  },
+  press: m => ({ move: (dx, dy) => nudge(m, 'level', -dy / 150) }),
+};
+
+D.env = { name: 'Envelope — drag the points: rise, fall & hold, fade', w: 150, h: 72, cls: 'xy',
+  params: { a: { min: 0.002, max: 3, v: 0.01, exp: 1, u: 's' }, d: { min: 0.01, max: 3, v: 0.25, exp: 1, u: 's' },
+    s: { min: 0, max: 1, v: 0.4, ...pct }, r: { min: 0.01, max: 5, v: 0.4, exp: 1, u: 's' } }, pin: ['a', 'd', 's', 'r'],
+  ins: [{ id: 'gate', k: 'gate' }], outs: [{ id: 'env', k: 'cv' }],
+  build(c) { const w = wk(c, 'nr-adsr'), an = meter(c, w); return { nodes: [w, an], ins: { gate: [w, 0] }, outs: { env: [w] }, params: P(w, ['a', 'd', 's', 'r']), an }; },
+  pts(m, W, H) { const t = 4, b = H - 4, u = (W - 8) * 0.3, xa = 4 + nv(m, 'a') * u, xd = xa + nv(m, 'd') * u, sy = lerp(b, t, nv(m, 's')),
+    xs = xd + (W - 8) * 0.12, xr = xs + nv(m, 'r') * (W - 8) * 0.28; return { t, b, xa, xd, sy, xs, xr }; },
+  draw(g, m, W, H) {
+    const p = D.env.pts(m, W, H), lv = clamp(last(m.A?.an));
+    g.fillStyle = 'rgba(255,255,255,.1)'; g.beginPath(); g.moveTo(4, p.b); g.lineTo(p.xa, p.t);
+    g.quadraticCurveTo(p.xa + 3, p.sy, p.xd, p.sy); g.lineTo(p.xs, p.sy); g.quadraticCurveTo(p.xs + 4, p.b, p.xr, p.b); g.closePath(); g.fill();
+    g.strokeStyle = C.white; g.lineWidth = 2; g.stroke();
+    [[p.xa, p.t, C.blue], [p.xd, p.sy, C.green], [p.xr, p.b, C.orange]].forEach(([x, y, c]) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill(); });
+    g.fillStyle = C.white; g.fillRect(W - 4, lerp(p.b, p.t, lv) - 1, 4, p.b - lerp(p.b, p.t, lv) + 1);
+  },
+  press(m, x, y, W, H) {
+    const p = D.env.pts(m, W, H), d = [[p.xa, p.t], [p.xd, p.sy], [p.xr, p.b]].map(([a, b]) => Math.hypot(a - x, b - y)), i = d.indexOf(Math.min(...d));
+    return { move: (dx, dy) => { if (i === 0) nudge(m, 'a', dx / ((W - 8) * 0.3));
+      if (i === 1) { nudge(m, 'd', dx / ((W - 8) * 0.3)); nudge(m, 's', -dy / (H - 8)); }
+      if (i === 2) nudge(m, 'r', dx / ((W - 8) * 0.28)); } };
+  } };
+
+D.lfo = { name: 'Wobble — drag ↔ speed, ↕ amount', w: 96, h: 60, cls: 'xy',
+  params: { rate: { min: 0.05, max: 20, v: 0.5, exp: 1, u: 'Hz' }, depth: { min: 0, max: 1, v: 1, ...pct }, shape: { o: 5, v: 0 } },
+  pin: ['rate', 'depth', 'shape'], outs: [{ id: 'out', k: 'cv' }],
+  build(c) { const w = wk(c, 'nr-lfo', { ni: 0 }), g = c.createGain(), p = P(w, ['rate', 'shape']); w.connect(g);
+    return { nodes: [w, g], outs: { out: [g] }, params: { rate: p.rate, depth: g.gain }, set: { shape: i => p.shape.value = i } }; },
+  draw(g, m, W, H, now) {
+    const r = iv(m, 'rate'), a = nv(m, 'depth'), sh = iv(m, 'shape'), ph = running ? now / 1000 * r : 0;
+    g.strokeStyle = C.blue; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i <= 100; i++) { const x = i / 100; g.lineTo(4 + x * (W - 8), H / 2 - waveY(sh, x * 2 - ph) * a * (H / 2 - 6)); }
+    g.stroke();
+  },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'rate', dx / 200); nudge(m, 'depth', -dy / 120); } }),
+};
+
+const ctrl = (name, w, h, col, draw, press) => ({ name, w, h, col, params: { val: { min: 0, max: 1, v: 0.5, ...pct } }, pin: ['val'],
+  outs: [{ id: 'out', k: 'cv' }],
+  build(c) { const k = c.createConstantSource(); k.offset.value = 0; k.start(); return { nodes: [k], outs: { out: [k] }, params: { val: k.offset } }; },
+  draw, press });
+D.dial = ctrl('Dial — send its value into any inlet', 56, 56, C.blue, (g, m, W, H) => {
+  const n = nv(m, 'val'), cx = W / 2, cy = H / 2 + 2, R = 22;
+  g.fillStyle = C.dim; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, 0.75 * Math.PI, 2.25 * Math.PI); g.fill();
+  g.fillStyle = C.blue; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, 0.75 * Math.PI, (0.75 + 1.5 * n + 0.001) * Math.PI); g.fill();
+  g.fillStyle = C.bg; g.beginPath(); g.arc(cx, cy, 8, 0, 7); g.fill();
+}, m => ({ move: (dx, dy) => nudge(m, 'val', -dy / 150) }));
+D.slider = ctrl('Slider — send its value into any inlet', 26, 100, C.green, (g, m, W, H) => {
+  const n = nv(m, 'val'); g.fillStyle = '#141414'; g.fillRect(0, 0, W, H);
+  g.fillStyle = C.blue; g.fillRect(0, H * (1 - n), W, H * n); g.fillStyle = C.white; g.fillRect(0, H * (1 - n) - 1, W, 3);
+}, (m, x, y, W, H) => { setN(m, 'val', 1 - y / H); return { move: (dx, dy, xx, yy) => setN(m, 'val', 1 - yy / H), abs: 1 }; });
+
+D.dice = { name: 'Random — a new value on every hit · tap to roll', w: 52, h: 52, cls: 'pt',
+  ins: [{ id: 'hit', k: 'gate' }], outs: [{ id: 'out', k: 'cv' }],
+  build(c, m) { const w = wk(c, 'nr-sh', { ni: 2 }), t = tapper(c, w, 1); w.port.onmessage = e => { m.dv = e.data; m.flash = performance.now(); };
+    return { nodes: [w, t.node], ins: { hit: [w, 1] }, outs: { out: [w] }, tap: t }; },
+  draw(g, m, W, H, now) {
+    const n = 1 + Math.min(5, Math.floor(((m.dv ?? 0) + 1) / 2 * 6)), f = Math.exp(-(now - (m.flash || -1e9)) / 200);
+    rr(g, 8, 8, W - 16, H - 16, 7); g.fillStyle = f > 0.05 ? `rgb(255,${200 + 55 * (1 - f)},${120 + 135 * (1 - f)})` : C.white; g.fill();
+    const P6 = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]],
+      5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[n];
+    g.fillStyle = C.bg; const s = (W - 16) / 4;
+    for (const [a, b] of P6) { g.beginPath(); g.arc(8 + a * s, 8 + b * s, 3, 0, 7); g.fill(); }
+  },
+  click: m => m.A?.tap.fire() };
+
+D.filter = { name: 'Filter — drag ↔ brightness, ↕ ring', w: 120, h: 60, cls: 'xy',
+  params: { cutoff: { min: 40, max: 16000, v: 1200, exp: 1, u: 'Hz' }, res: { min: 0.3, max: 20, v: 2, exp: 1 }, type: { o: 3, v: 0 } },
+  pin: ['cutoff', 'res', 'type'], ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const f = c.createBiquadFilter();
+    return { nodes: [f], ins: { in: [f, 0] }, outs: { out: [f] }, params: { cutoff: f.frequency, res: f.Q },
+      set: { type: i => f.type = ['lowpass', 'highpass', 'bandpass'][i] } }; },
+  draw(g, m, W, H) {
+    const fc = nv(m, 'cutoff'), Q = iv(m, 'res'), ty = iv(m, 'type');
+    g.beginPath();
+    for (let i = 0; i <= 100; i++) {
+      const x = i / 100, r = Math.pow(2, (x - fc) * 10), den = Math.sqrt((1 - r * r) ** 2 + (r / Q) ** 2);
+      const mag = ty === 0 ? 1 / den : ty === 1 ? r * r / den : (r / Q) / den;
+      g.lineTo(x * W, H - 4 - clamp(0.55 + Math.log10(mag + 1e-6) * 0.22, 0, 1.08) * (H - 10));
+    }
+    g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fillStyle = 'rgba(47,123,255,.22)'; g.fill();
+    g.strokeStyle = C.blue; g.lineWidth = 2.5; g.stroke();
+  },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'cutoff', dx / 200); nudge(m, 'res', -dy / 150); } }),
+};
+
+D.amp = { name: 'Amp — lets sound through when “open” gets a signal (plug an envelope)', w: 64, h: 44,
+  params: { level: { min: 0, max: 1, v: 0, ...pct } }, pin: ['level'],
+  ins: [{ id: 'in', k: 'audio' }, { id: 'ctl', k: 'cv' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const g = c.createGain(), an = meter(c, g); return { nodes: [g, an], ins: { in: [g, 0], ctl: [g.gain] }, outs: { out: [g] }, params: { level: g.gain }, an }; },
+  draw(g, m, W, H) {
+    const lv = clamp(rms(m.A?.an) * 3), tri = () => { g.beginPath(); g.moveTo(10, 4); g.lineTo(W - 10, H / 2); g.lineTo(10, H - 4); g.closePath(); };
+    tri(); g.fillStyle = '#161616'; g.fill();
+    g.save(); tri(); g.clip(); g.fillStyle = C.blue; g.fillRect(0, 0, 10 + (W - 20) * Math.max(lv, nv(m, 'level')), H); g.restore();
+    tri(); g.strokeStyle = C.white; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  },
+  press: m => ({ move: (dx, dy) => nudge(m, 'level', -dy / 150) }) };
+
+D.crush = { name: 'Crush — drag to make it crunchy', w: 110, h: 28,
+  params: { amt: { min: 0, max: 1, v: 0.3, ...pct } }, pin: ['amt'], ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const w = wk(c, 'nr-crush'); return { nodes: [w], ins: { in: [w, 0] }, outs: { out: [w] }, params: P(w, ['amt']) }; },
+  draw(g, m, W, H) { const n = nv(m, 'amt'); g.fillStyle = '#141414'; g.fillRect(0, 0, W, H); hatch(g, 0, 0, W * n, H, C.blue);
+    g.fillStyle = C.white; g.fillRect(W * n - 1, 0, 3, H); },
+  press: (m, x, y, W) => { setN(m, 'amt', x / W); return { move: (dx, dy, xx) => setN(m, 'amt', xx / W), abs: 1 }; } };
+
+D.echo = { name: 'Echo — drag ↔ time, ↕ repeats', w: 110, h: 50, cls: 'xy',
+  params: { time: { min: 0.02, max: 1.5, v: 0.33, exp: 1, u: 's' }, fb: { min: 0, max: 0.92, v: 0.45, ...pct }, mix: { min: 0, max: 1, v: 0.35, ...pct } },
+  pin: ['time', 'fb', 'mix'], ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) {
+    const inp = c.createGain(), dl = c.createDelay(2), fb = c.createGain(), wet = c.createGain(), dry = c.createGain(), out = c.createGain();
+    inp.connect(dry); inp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); dry.connect(out); wet.connect(out);
+    const mx = xfade(c, wet, dry);
+    return { nodes: [inp, dl, fb, wet, dry, out, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] }, params: { time: dl.delayTime, fb: fb.gain, mix: mx.param } }; },
+  draw(g, m, W, H) {
+    const gap = 6 + nv(m, 'time') * 30, fb = iv(m, 'fb');
+    let a = 1; for (let x = 4, k = 0; x < W - 4 && k < 14; x += gap, k++) {
+      const h = (H - 8) * a; g.globalAlpha = k ? 0.5 + 0.5 * iv(m, 'mix') : 1; g.fillStyle = k ? C.blue : C.white; g.fillRect(x, H - 4 - h, 4, h); a *= fb; }
+    g.globalAlpha = 1;
+  },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'time', dx / 200); nudge(m, 'fb', -dy / 150); } }) };
+
+D.space = { name: 'Reverb — drag ↔ room size, ↕ amount', w: 72, h: 60, cls: 'xy',
+  params: { size: { min: 0.5, max: 8, v: 3, exp: 1, u: 's' }, mix: { min: 0, max: 1, v: 0.35, ...pct } }, pin: ['size', 'mix'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) {
+    const inp = c.createGain(), cv = c.createConvolver(), wet = c.createGain(), dry = c.createGain(), out = c.createGain();
+    inp.connect(dry); inp.connect(cv); cv.connect(wet); dry.connect(out); wet.connect(out);
+    const mx = xfade(c, wet, dry); let want, busy = false;
+    const gen = () => { cv.buffer = ir(c, want); setTimeout(() => { busy = false; if (cv._s !== want) { busy = true; cv._s = want; gen(); } }, 150); };
+    return { nodes: [inp, cv, wet, dry, out, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] }, params: { mix: mx.param },
+      set: { size: s => { want = s; if (!busy) { busy = true; cv._s = s; gen(); } } } }; },
+  draw(g, m, W, H) {
+    const rings = 2 + Math.round(nv(m, 'size') * 5), mix = nv(m, 'mix');
+    for (let k = rings; k >= 1; k--) { g.strokeStyle = C.purple; g.globalAlpha = (0.25 + 0.75 * mix) * (1 - (k - 1) / (rings + 1)); g.lineWidth = 2;
+      g.beginPath(); g.arc(W / 2, H / 2, 4 + k * (H / 2 - 6) / rings, 0, 7); g.stroke(); }
+    g.globalAlpha = 1; g.fillStyle = C.purple; g.beginPath(); g.arc(W / 2, H / 2, 4, 0, 7); g.fill();
+  },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'size', dx / 200); nudge(m, 'mix', -dy / 150); } }) };
+
+D.gain = { name: 'Volume — drag the fader', w: 26, h: 100,
+  params: { level: { min: 0, max: 1.2, v: 0.8, ...pct } }, pin: ['level'], ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const g = c.createGain(), an = meter(c, g); return { nodes: [g, an], ins: { in: [g, 0] }, outs: { out: [g] }, params: { level: g.gain }, an }; },
+  draw(g, m, W, H) { const n = nv(m, 'level'), lv = clamp(rms(m.A?.an) * 3);
+    g.fillStyle = '#141414'; g.fillRect(0, 0, W, H); hatch(g, 0, H * (1 - n), W, H * n, C.blue);
+    g.fillStyle = C.white; g.fillRect(W / 2 - 3, H * (1 - lv), 6, H * lv);
+    g.fillStyle = C.white; g.fillRect(0, H * (1 - n) - 1, W, 3); },
+  press: (m, x, y, W, H) => { setN(m, 'level', 1 - y / H); return { move: (dx, dy, xx, yy) => setN(m, 'level', 1 - yy / H), abs: 1 }; } };
+
+D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
+  params: { vol: { min: 0, max: 1, v: 0.7, ...pct } }, pin: ['vol'], ins: [{ id: 'in', k: 'audio' }],
+  build(c) { const g = c.createGain(), an = meter(c, g); g.connect(master); return { nodes: [g, an], ins: { in: [g, 0] }, params: { vol: g.gain }, an }; },
+  draw(g, m, W, H) {
+    const lv = clamp(rms(m.A?.an) * 3), n = nv(m, 'vol');
+    g.fillStyle = C.white; g.beginPath(); g.moveTo(10, 24); g.lineTo(19, 24); g.lineTo(30, 14); g.lineTo(30, 50); g.lineTo(19, 40); g.lineTo(10, 40); g.closePath(); g.fill();
+    g.strokeStyle = C.white; g.lineWidth = 3; g.lineCap = 'round';
+    for (let k = 0; k < 3; k++) { g.globalAlpha = lv > k * 0.25 + 0.03 ? 1 : 0.18; g.beginPath(); g.arc(30, 32, 8 + k * 7, -0.8, 0.8); g.stroke(); }
+    g.globalAlpha = 1; g.fillStyle = C.dim; g.fillRect(W - 5, 4, 4, H - 8); g.fillStyle = C.blue; g.fillRect(W - 5, 4 + (H - 8) * (1 - n), 4, (H - 8) * n);
+  },
+  press: m => ({ move: (dx, dy) => nudge(m, 'vol', -dy / 150) }) };
+
+const PAL = [['clock', 'steps', 'beats', 'dice'], ['osc', 'noise', 'kick', 'snare', 'hat'], ['env', 'lfo', 'dial', 'slider'],
+  ['filter', 'amp', 'crush', 'gain'], ['echo', 'space', 'out']];
+
+D.clock.enc = ['bpm'];
+D.osc.enc = ['freq', 'wave'];
+D.noise.enc = ['level', 'type'];
+D.env.enc = ['a', 'd', 's', 'r'];
+D.lfo.enc = ['rate', 'depth', 'shape'];
+D.dial.enc = ['val'];
+D.slider.enc = ['val'];
+D.filter.enc = ['cutoff', 'res', 'type'];
+D.amp.enc = ['level'];
+D.crush.enc = ['amt'];
+D.echo.enc = ['time', 'fb', 'mix'];
+D.space.enc = ['size', 'mix'];
+D.gain.enc = ['level'];
+D.out.enc = ['vol'];
+for (const t of ['kick', 'snare', 'hat']) D[t].enc = ['pitch', 'decay'];
+/* ---------------- OP-1 style screens: thin lines, dotted guides, little animated illustrations ---------------- */
+const LW = 1.4;
+function dots(g, x0, y0, x1, y1, step = 6, col = '#2c2c2c') { g.fillStyle = col;
+  for (let x = x0; x <= x1; x += step) for (let y = y0; y <= y1; y += step) g.fillRect(x - 0.5, y - 0.5, 1, 1); }
+function dline(g, x0, y0, x1, y1, col = '#555', dash = [1.5, 3]) { g.save(); g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.restore(); }
+function ring(g, x, y, r, col, lw = LW) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); }
+function disc(g, x, y, r, col) { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+function txt(g, s, x, y, col = C.white, al = 'left') { g.font = '600 9px ui-monospace,"SF Mono",Menlo,monospace'; g.fillStyle = col; g.textAlign = al; g.fillText(s, x, y); }
+// small param marks on the screen edge: blue = encoder 1, green = encoder 2 ...
+function markL(g, H, n, col) { const y = lerp(H - 6, 6, n); g.fillStyle = col; g.fillRect(0, y - 1, 5, 2); }
+function markB(g, W, H, n, col) { g.fillStyle = col; g.fillRect(3, H - 2, (W - 6) * n, 2); }
+function choice(g, x, y, n, cur, col) { for (let k = 0; k < n; k++) k === cur ? disc(g, x + k * 7, y, 2.2, col) : ring(g, x + k * 7, y, 2, '#555', 1); }
+const ph = (m, now, hz) => running ? (m._p = (m._p || 0) + hz * Math.min(0.05, (now - (m._t || now)) / 1000), m._t = now, m._p) : (m._t = now, m._p || 0);
+
+// tempo: a metronome; the weight sits high when slow, low when fast
+Object.assign(D.clock, { w: 96, h: 80, draw(g, m, W, H, now) {
+  if (m.flash !== m._lf) { m._lf = m.flash; m.side = -(m.side || 1); }
+  const bpm = iv(m, 'bpm'), per = 60000 / bpm, t = clamp((now - (m.flash || -1e9)) / per), a = running && m.flash ? (m.side || 1) * 0.42 * Math.cos(Math.PI * t) : 0;
+  const px = W / 2, py = 60;
+  g.strokeStyle = '#666'; g.lineWidth = LW; g.beginPath(); g.moveTo(px - 18, 66); g.lineTo(px - 9, 12); g.lineTo(px + 9, 12); g.lineTo(px + 18, 66); g.closePath(); g.stroke();
+  const L = 46, tx = px + Math.sin(a) * L, ty = py - Math.cos(a) * L;
+  g.strokeStyle = C.blue; g.lineWidth = 2; g.beginPath(); g.moveTo(px, py); g.lineTo(tx, ty); g.stroke();
+  const wl = lerp(40, 16, nv(m, 'bpm')), wx = px + Math.sin(a) * wl, wy = py - Math.cos(a) * wl;
+  g.save(); g.translate(wx, wy); g.rotate(a); g.fillStyle = C.orange; g.fillRect(-5, -3, 10, 6); g.restore();
+  disc(g, px, py, 3, C.white);
+  const f = Math.exp(-(now - (m.flash || -1e9)) / 120); if (running) disc(g, W - 9, 9, 3, `rgba(255,255,255,${0.15 + 0.85 * f})`);
+  txt(g, String(Math.round(bpm)), 5, 12, '#bbb');
+  D.clock.outs.forEach((o, i) => { const x = jx(i, 3, W); for (let k = 0; k < o.n; k++) disc(g, x + (k - (o.n - 1) / 2) * 4, H - 4, 1.2, '#888'); });
+} });
+
+// melody: notes as dots on stems, joined by a thin line; playhead = orange ring
+D.steps.draw = function (g, m, W, H) {
+  const bw = W - 22, cw = bw / 8, top = 6, bot = H - 16;
+  for (let y = top; y <= bot; y += (bot - top) / 6) dline(g, 2, y, bw - 2, y, '#262626', [1, 3]);
+  const P = [...Array(8)].map((_, k) => [k * cw + cw / 2, lerp(bot, top, nv(m, 's' + k))]);
+  g.strokeStyle = '#444'; g.lineWidth = 1; g.beginPath(); P.forEach(([x, y], k) => m.v.on[k] && g.lineTo(x, y)); g.stroke();
+  P.forEach(([x, y], k) => { const on = m.v.on[k], cur = m.cur === k && running;
+    g.strokeStyle = on ? '#777' : '#333'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, bot + 2); g.lineTo(x, y); g.stroke();
+    on ? disc(g, x, y, 3.6, C.white) : ring(g, x, y, 3.2, '#555', 1);
+    if (cur) ring(g, x, y, 7, C.orange, 1.6);
+    on ? disc(g, x, H - 5.5, 2.4, cur ? C.orange : '#bbb') : ring(g, x, H - 5.5, 2.2, '#555', 1); });
+  const dx = W - 18; g.strokeStyle = C.white; g.lineWidth = 1.2; rr(g, dx + 0.5, 4.5, 15, 15, 3.5); g.stroke();
+  for (const [a, b] of [[4.5, 4.5], [11.5, 11.5], [11.5, 4.5], [4.5, 11.5], [8, 8]]) disc(g, dx + a, 4 + b, 1.2, C.white);
+};
+
+// beats: dot grid, rows in the drums' colours, playhead line
+D.beats.draw = function (g, m) {
+  for (let r = 0; r < 3; r++) for (let s = 0; s < 16; s++) {
+    const x = s * 14 + Math.floor(s / 4) * 2 + 6, y = r * 17 + 8.5, on = m.v.pat[r][s];
+    on ? disc(g, x, y, 4.6, ROWC[r]) : ring(g, x, y, 3.6, s % 4 ? '#333' : '#555', 1);
+  }
+  if (running && m.cur != null) { const x = m.cur * 14 + Math.floor(m.cur / 4) * 2 + 6; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(x - 0.5, 0, 1, 51); }
+};
+
+// drums
+const lvl = m => clamp(rms(m.A?.an) * 4);
+Object.assign(D.kick, { w: 80, h: 66, draw(g, m, W, H) {   // bass drum head with lugs; shock rings on hit
+  const cx = W / 2, cy = H / 2, l = lvl(m);
+  ring(g, cx, cy, 25, C.white); ring(g, cx, cy, 21, '#555', 1);
+  for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; disc(g, cx + Math.cos(a) * 25, cy + Math.sin(a) * 25, 1.8, C.white); }
+  disc(g, cx, cy, 8 + l * 4, C.orange);
+  if (l > 0.02) for (let k = 1; k <= 2; k++) ring(g, cx, cy, 8 + l * 14 * k, `rgba(255,90,31,${l * 0.6 / k})`, 1);
+  markL(g, H, nv(m, 'pitch'), C.blue); markB(g, W, H, nv(m, 'decay'), C.green);
+} });
+Object.assign(D.snare, { w: 80, h: 66, draw(g, m, W, H) {   // side view + crossed sticks
+  const cx = W / 2, l = lvl(m), top = 28, bot = 50, rx = 24, ry = 6;
+  g.strokeStyle = C.white; g.lineWidth = LW;
+  g.beginPath(); g.ellipse(cx, bot, rx, ry, 0, 0, Math.PI); g.stroke();
+  g.beginPath(); g.moveTo(cx - rx, top); g.lineTo(cx - rx, bot); g.moveTo(cx + rx, top); g.lineTo(cx + rx, bot); g.stroke();
+  for (let k = -2; k <= 2; k++) { g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx + k * 10, top + ry * 0.9); g.lineTo(cx + k * 10 + 5, bot + ry * 0.9); g.stroke(); }
+  g.fillStyle = `rgba(255,210,63,${0.15 + l * 0.85})`; g.beginPath(); g.ellipse(cx, top, rx, ry, 0, 0, 7); g.fill();
+  g.strokeStyle = C.yellow; g.lineWidth = LW; g.stroke();
+  const lift = (1 - l) * 6; g.strokeStyle = C.white; g.lineWidth = 2; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx - 28, 6 - lift); g.lineTo(cx + 2, top - 2); g.moveTo(cx + 28, 8 - lift); g.lineTo(cx + 6, top - 3); g.stroke();
+  markL(g, H, nv(m, 'pitch'), C.blue); markB(g, W, H, nv(m, 'decay'), C.green);
+} });
+Object.assign(D.hat, { w: 80, h: 66, draw(g, m, W, H) {    // two cymbals on a stand; they open with length and shimmer on hit
+  const cx = W / 2, l = lvl(m), gap = 3 + nv(m, 'decay') * 9, y = 26;
+  g.strokeStyle = '#777'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(cx, y - gap - 4); g.lineTo(cx, H - 6); g.moveTo(cx - 12, H - 6); g.lineTo(cx + 12, H - 6); g.stroke();
+  for (const [yy, up] of [[y - gap, -1], [y, 1]]) { g.fillStyle = C.cyan; g.beginPath(); g.moveTo(cx - 26, yy); g.quadraticCurveTo(cx, yy + up * -7, cx + 26, yy); g.lineTo(cx - 26, yy); g.fill(); }
+  if (l > 0.02) for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; g.strokeStyle = `rgba(70,211,230,${l})`; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * 30, y - gap / 2 + Math.sin(a) * 12); g.lineTo(cx + Math.cos(a) * (30 + l * 8), y - gap / 2 + Math.sin(a) * (12 + l * 4)); g.stroke(); }
+  markL(g, H, nv(m, 'pitch'), C.blue); markB(g, W, H, nv(m, 'decay'), C.green);
+} });
+
+// tone: a spinning wheel drawing its wave
+Object.assign(D.osc, { w: 132, h: 70, draw(g, m, W, H, now) {
+  const sh = iv(m, 'wave'), fn = nv(m, 'freq'), p = ph(m, now, 0.3 + fn * 2.5), cyc = 1 + Math.round(fn * 4);
+  const cx = 22, cy = H / 2 - 4, R = 15, y0 = waveY(sh, p);
+  ring(g, cx, cy, R, '#555', 1); const a = p * Math.PI * 2, dx = cx + Math.cos(a - Math.PI / 2) * R * 0, dy = cy - y0 * R;
+  g.strokeStyle = C.white; g.lineWidth = 1; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sqrt(Math.max(0, R * R - (y0 * R) ** 2)) * (Math.cos(a) > 0 ? 1 : -1), dy); g.stroke();
+  disc(g, cx, cy, 1.5, C.white);
+  dline(g, cx, dy, 46, dy, '#666');
+  dline(g, 46, cy, W - 4, cy, '#2a2a2a', [1, 3]);
+  g.strokeStyle = C.blue; g.lineWidth = 1.8; g.lineJoin = 'round'; g.beginPath();
+  for (let i = 0; i <= 140; i++) { const x = i / 140; g.lineTo(46 + x * (W - 50), cy - waveY(sh, p + x * cyc) * R); }
+  g.stroke(); disc(g, 46, dy, 2.6, C.blue);
+  choice(g, W - 26, H - 6, 4, sh, C.green);
+} });
+
+// noise: TV static
+Object.assign(D.noise, { w: 80, h: 66, draw(g, m, W, H) {
+  const lv = nv(m, 'level'), soft = iv(m, 'type'), n = Math.floor(lv * 260), s = soft ? 2.2 : 1.3;
+  g.fillStyle = soft ? C.green : C.blue;
+  for (let k = 0; k < n; k++) g.fillRect(4 + Math.random() * (W - 8), 4 + Math.random() * (H - 14), s, s);
+  choice(g, 4, H - 4, 2, soft, C.green);
+} });
+
+// envelope: thin curve, dotted time grid, coloured handles
+D.env.draw = function (g, m, W, H) {
+  const p = D.env.pts(m, W, H), lv = clamp(last(m.A?.an));
+  for (let x = 4; x < W; x += 12) dline(g, x, p.t, x, p.b, '#1e1e1e', [1, 3]);
+  dline(g, 4, p.b, W - 4, p.b, '#444');
+  g.strokeStyle = C.white; g.lineWidth = LW; g.beginPath(); g.moveTo(4, p.b); g.lineTo(p.xa, p.t);
+  g.quadraticCurveTo(p.xa + 3, p.sy, p.xd, p.sy); g.lineTo(p.xs, p.sy); g.quadraticCurveTo(p.xs + 4, p.b, p.xr, p.b); g.stroke();
+  dline(g, p.xd, p.sy, p.xd, p.b, '#22c86588'); dline(g, p.xa, p.t, p.xa, p.b, '#2f7bff88');
+  [[p.xa, p.t, C.blue], [p.xd, p.sy, C.green], [p.xr, p.b, C.orange]].forEach(([x, y, c]) => { disc(g, x, y, 4, C.bg); ring(g, x, y, 4, c, 1.8); disc(g, x, y, 1.6, c); });
+  g.fillStyle = C.white; g.fillRect(W - 3, lerp(p.b, p.t, lv), 2, p.b - lerp(p.b, p.t, lv));
+};
+
+// wobble: a moon orbiting a planet; orbit size = amount, moon shape = wave shape
+Object.assign(D.lfo, { w: 120, h: 72, draw(g, m, W, H, now) {
+  const r = iv(m, 'rate'), dep = nv(m, 'depth'), sh = iv(m, 'shape'), p = ph(m, now, Math.min(r, 6));
+  const cx = W / 2, cy = H / 2 - 2, rx = 12 + dep * 40, ry = rx * 0.42;
+  g.save(); g.setLineDash([1.5, 3]); g.strokeStyle = '#555'; g.lineWidth = 1; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, 7); g.stroke(); g.restore();
+  const a = p * Math.PI * 2, mx = cx + Math.cos(a) * rx, my = cy + Math.sin(a) * ry, back = Math.sin(a) < 0;
+  const moon = () => { g.fillStyle = C.blue; g.beginPath();
+    if (sh === 0) g.arc(mx, my, 5, 0, 7); else if (sh === 1) { g.moveTo(mx, my - 6); g.lineTo(mx + 6, my + 4); g.lineTo(mx - 6, my + 4); }
+    else if (sh === 2) { g.moveTo(mx - 6, my + 5); g.lineTo(mx + 6, my - 5); g.lineTo(mx + 6, my + 5); } else if (sh === 3) g.rect(mx - 5, my - 5, 10, 10);
+    else { for (let k = 0; k < 5; k++) g.rect(mx - 6 + k * 3, my - 4 + ((k * 7) % 5) * 2, 2, 2); } g.fill(); };
+  if (back) moon();
+  disc(g, cx, cy, 9, C.bg); ring(g, cx, cy, 9, C.white);
+  g.strokeStyle = C.white; g.lineWidth = 1; g.beginPath(); g.ellipse(cx, cy, 15, 3.5, -0.25, 0.15, Math.PI - 0.15); g.stroke();
+  if (!back) moon();
+  choice(g, W - 34, H - 5, 5, sh, C.white);
+} });
+
+// dial: gauge with dotted scale; slider: ruler with a blue cap
+Object.assign(D.dial, { w: 64, h: 60, draw(g, m, W, H) {
+  const n = nv(m, 'val'), cx = W / 2, cy = H / 2 + 3, R = 22;
+  for (let k = 0; k <= 20; k++) { const a = (0.75 + 1.5 * k / 20) * Math.PI; disc(g, cx + Math.cos(a) * R, cy + Math.sin(a) * R, k % 5 ? 0.9 : 1.6, k / 20 <= n ? C.blue : '#555'); }
+  const a = (0.75 + 1.5 * n) * Math.PI; g.strokeStyle = C.white; g.lineWidth = 1.8; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * (R - 5), cy + Math.sin(a) * (R - 5)); g.stroke();
+  disc(g, cx, cy, 3, C.blue);
+} });
+Object.assign(D.slider, { w: 30, h: 100, draw(g, m, W, H) {
+  const n = nv(m, 'val'), y = lerp(H - 6, 6, n);
+  for (let k = 0; k <= 10; k++) { const yy = lerp(H - 6, 6, k / 10); g.fillStyle = '#555'; g.fillRect(3, yy, k % 5 ? 3 : 6, 1); }
+  g.fillStyle = '#444'; g.fillRect(W / 2 - 0.5, 6, 1, H - 12); g.fillStyle = C.blue; g.fillRect(W / 2 - 0.5, y, 1, H - 6 - y);
+  g.fillStyle = C.blue; g.fillRect(W / 2 - 8, y - 3, 16, 6);
+} });
+
+// random: a die in outline that flips on every hit
+Object.assign(D.dice, { w: 60, h: 60, draw(g, m, W, H, now) {
+  const n = 1 + Math.min(5, Math.floor(((m.dv ?? 0) + 1) / 2 * 6)), f = Math.exp(-(now - (m.flash || -1e9)) / 180);
+  g.save(); g.translate(W / 2, H / 2); g.rotate(f * 0.35);
+  const s = 30; g.strokeStyle = f > 0.05 ? C.orange : C.white; g.lineWidth = LW; rr(g, -s / 2, -s / 2, s, s, 6); g.stroke();
+  const P6 = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]],
+    5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[n];
+  for (const [a, b] of P6) disc(g, -s / 2 + a * s / 4, -s / 2 + b * s / 4, 2.4, f > 0.05 ? C.orange : C.white);
+  g.restore();
+} });
+
+// filter: response curve over a dotted octave grid; resonance peak marked green
+Object.assign(D.filter, { w: 132, h: 70, draw(g, m, W, H) {
+  const fc = nv(m, 'cutoff'), Q = iv(m, 'res'), ty = iv(m, 'type'), base = H - 12;
+  for (let k = 1; k < 10; k++) dline(g, k * W / 10, 4, k * W / 10, base, '#1f1f1f', [1, 3]);
+  dline(g, 0, base, W, base, '#444');
+  const ys = []; for (let i = 0; i <= 120; i++) {
+    const x = i / 120, r = Math.pow(2, (x - fc) * 10), den = Math.sqrt((1 - r * r) ** 2 + (r / Q) ** 2);
+    const mag = ty === 0 ? 1 / den : ty === 1 ? r * r / den : (r / Q) / den;
+    ys.push(base - clamp(0.55 + Math.log10(mag + 1e-6) * 0.22, 0, 1.1) * (base - 8)); }
+  g.beginPath(); ys.forEach((y, i) => g.lineTo(i / 120 * W, y)); g.lineTo(W, base); g.lineTo(0, base); g.closePath();
+  g.fillStyle = 'rgba(47,123,255,.16)'; g.fill();
+  g.strokeStyle = C.blue; g.lineWidth = 1.8; g.beginPath(); ys.forEach((y, i) => g.lineTo(i / 120 * W, y)); g.stroke();
+  const pi = Math.round(fc * 120); dline(g, fc * W, ys[pi], fc * W, base, '#2f7bffaa');
+  const py = Math.min(...ys.slice(Math.max(0, pi - 8), pi + 8)); disc(g, fc * W, py, 3, C.green);
+  choice(g, 5, H - 4, 3, ty, C.white);
+} });
+
+// amp: two doors that open with the incoming level
+Object.assign(D.amp, { w: 84, h: 60, draw(g, m, W, H, now) {
+  const lv = Math.max(clamp(rms(m.A?.an) * 3), nv(m, 'level')), cx = W / 2, op = 2 + lv * 18;
+  for (let k = 0; k < 4; k++) { const x = 6 + ((now / 30 + k * 10) % 34); g.strokeStyle = '#444'; g.lineWidth = 1; g.beginPath(); g.arc(x - 30, H / 2, 30, -0.35, 0.35); g.stroke(); }
+  if (lv > 0.03) for (let k = 0; k < 3; k++) { const x = cx + 8 + ((now / 30 + k * 10) % 30); g.strokeStyle = `rgba(47,123,255,${lv})`; g.lineWidth = 1.4; g.beginPath(); g.arc(x - 26, H / 2, 26, -0.4, 0.4); g.stroke(); }
+  g.fillStyle = C.bg; g.fillRect(cx - op - 8, 6, 8, H - 12); g.fillRect(cx + op, 6, 8, H - 12);
+  g.strokeStyle = C.white; g.lineWidth = LW; g.strokeRect(cx - op - 8, 6, 8, H - 12); g.strokeRect(cx + op, 6, 8, H - 12);
+  markB(g, W, H, nv(m, 'level'), C.blue);
+} });
+
+// crush: stair-stepped wave
+Object.assign(D.crush, { w: 132, h: 44, draw(g, m, W, H, now) {
+  const a = nv(m, 'amt'), steps = Math.round(lerp(60, 5, a)), lv = Math.round(lerp(40, 3, a)), p = ph(m, now, 0.4);
+  dline(g, 2, H / 2, W - 2, H / 2, '#2a2a2a', [1, 3]);
+  g.strokeStyle = C.blue; g.lineWidth = 1.6; g.beginPath();
+  for (let i = 0; i <= steps; i++) { const x0 = i / steps * W, y = H / 2 - Math.round(Math.sin((i / steps * 2 + p) * Math.PI * 2) * lv) / lv * (H / 2 - 6);
+    g.lineTo(x0, y); g.lineTo((i + 1) / steps * W, y); }
+  g.stroke();
+} });
+
+// echo: a ball bouncing away, each bounce smaller
+Object.assign(D.echo, { w: 132, h: 64, draw(g, m, W, H) {
+  const gap = 8 + nv(m, 'time') * 34, fb = iv(m, 'fb'), mix = iv(m, 'mix'), base = H - 8;
+  dline(g, 2, base, W - 2, base, '#444');
+  let amp = 1, x = 10; g.strokeStyle = '#555'; g.lineWidth = 1; g.setLineDash([1.5, 3]); g.beginPath(); g.moveTo(x, base - 6);
+  const pts = []; for (let k = 0; k < 10 && x < W - 6 && amp > 0.04; k++) { const nx = x + gap, hh = (H - 20) * amp;
+    g.quadraticCurveTo((x + nx) / 2, base - 6 - hh * 2, nx, base - 6); pts.push([nx, amp]); x = nx; amp *= fb; }
+  g.stroke(); g.setLineDash([]);
+  disc(g, 10, base - 6, 5, C.white);
+  pts.forEach(([px, a], k) => { g.globalAlpha = (0.35 + 0.65 * mix) * Math.max(0.25, a); disc(g, px, base - 6, 2 + 3 * a, C.blue); });
+  g.globalAlpha = 1;
+} });
+
+// reverb: a wireframe room; bigger room = deeper, more dots = more reverb
+Object.assign(D.space, { w: 110, h: 72, draw(g, m, W, H) {
+  const s = nv(m, 'size'), mix = nv(m, 'mix'), bw = lerp(60, 18, s), bh = bw * 0.6, cx = W / 2, cy = H / 2;
+  const o = [[3, 3], [W - 3, 3], [W - 3, H - 3], [3, H - 3]], b = [[cx - bw / 2, cy - bh / 2], [cx + bw / 2, cy - bh / 2], [cx + bw / 2, cy + bh / 2], [cx - bw / 2, cy + bh / 2]];
+  g.strokeStyle = C.blue; g.lineWidth = 1.2; g.beginPath(); b.forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); g.stroke();
+  o.forEach(([x, y], k) => { g.beginPath(); g.moveTo(x, y); g.lineTo(b[k][0], b[k][1]); g.stroke(); });
+  for (let k = 1; k < 4; k++) { const t = k / 4; g.strokeStyle = '#1d3a73'; g.beginPath();
+    g.moveTo(lerp(3, b[3][0], t), lerp(H - 3, b[3][1], t)); g.lineTo(lerp(W - 3, b[2][0], t), lerp(H - 3, b[2][1], t)); g.stroke(); }
+  const n = Math.round(mix * 24); let sd = 7;
+  for (let k = 0; k < n; k++) { sd = (sd * 9301 + 49297) % 233280; const rx = sd / 233280; sd = (sd * 9301 + 49297) % 233280; const ry = sd / 233280;
+    disc(g, lerp(cx - bw / 2 - 10, cx + bw / 2 + 10, rx), lerp(cy - bh / 2 - 6, cy + bh / 2 + 6, ry), 1.3, C.green); }
+} });
+
+// volume: ruler fader with level meter
+Object.assign(D.gain, { w: 30, h: 100, draw(g, m, W, H) {
+  const n = nv(m, 'level'), lv = clamp(rms(m.A?.an) * 3), y = lerp(H - 6, 6, n);
+  for (let k = 0; k <= 10; k++) { const yy = lerp(H - 6, 6, k / 10); g.fillStyle = '#555'; g.fillRect(2, yy, k % 5 ? 3 : 6, 1); }
+  g.fillStyle = '#333'; g.fillRect(W - 7, 6, 3, H - 12); g.fillStyle = C.white; g.fillRect(W - 7, lerp(H - 6, 6, lv), 3, (H - 12) * lv);
+  g.fillStyle = C.blue; g.fillRect(W / 2 - 7, y - 3, 13, 6);
+} });
+
+// speakers: a cone that breathes with the music; blue arc = volume
+Object.assign(D.out, { w: 84, h: 72, draw(g, m, W, H) {
+  const lv = clamp(rms(m.A?.an) * 3), n = nv(m, 'vol'), cx = W / 2, cy = H / 2;
+  ring(g, cx, cy, 28, '#555', 1);
+  g.strokeStyle = C.blue; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, 31, 0.75 * Math.PI, (0.75 + 1.5 * n) * Math.PI); g.stroke();
+  ring(g, cx, cy, 22, C.white); ring(g, cx, cy, 14 + lv * 3, '#888', 1);
+  disc(g, cx, cy, 6 + lv * 5, C.white);
+  for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + Math.PI / 4; disc(g, cx + Math.cos(a) * 25, cy + Math.sin(a) * 25, 1.2, '#888'); }
+} });
+
+/* ---------------- Nothing style: flat tiles, big geometric shapes, orange / black / greys, mono + dot-matrix numerals ---------------- */
+const O = '#ff4f1f', WH = '#ededeb', MONO = '"Space Mono",ui-monospace,Menlo,monospace', DOT = '"Doto","Space Mono",monospace';
+const TH = {
+  k: { bg: '#000', fg: WH, mu: '#2a2a2c', E: [O, WH, '#7a7a7f', '#45454a'] },
+  o: { bg: O, fg: '#000', mu: '#d8401a', E: ['#000', '#fff', '#a8300c', '#ffb59c'] },
+  l: { bg: '#e8e8e6', fg: '#000', mu: '#cfcfcc', E: [O, '#000', '#8d8d92', '#bdbdc0'] },
+  g: { bg: '#bdbdc0', fg: '#000', mu: '#a5a5a9', E: [O, '#000', '#fff', '#77777c'] },
+};
+Object.entries({ clock: 'k', steps: 'k', beats: 'k', kick: 'o', snare: 'l', hat: 'g', osc: 'k', noise: 'g', env: 'k', lfo: 'k',
+  dial: 'l', slider: 'g', dice: 'o', filter: 'l', amp: 'g', crush: 'l', echo: 'k', space: 'k', gain: 'g', out: 'k' }).forEach(([t, th]) => D[t].th = th);
+D.dial.enc = null; D.slider.enc = null;   // the face already is the control
+const th = m => TH[D[m.type].th];
+const pe = (m, id) => th(m).E[(D[m.type].enc || []).indexOf(id)] || th(m).fg;
+ROWC.splice(0, 3, O, WH, '#7a7a7f');
+D.beats.outs.forEach((o, r) => o.c = ROWC[r]);
+const lumDark = c => { const n = parseInt(c.slice(1).padEnd(6, c.slice(1)), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return r * 0.3 + g * 0.59 + b * 0.11 < 140; };
+function font(g, px, f = MONO, w = 700) { g.font = `${w} ${px}px ${f}`; }
+function num(g, s, x, y, col, px = 12, al = 'center', f = MONO) { font(g, px, f); g.fillStyle = col; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); }
+function pick(g, x, y, n, cur, on, off) { for (let k = 0; k < n; k++) k === cur ? disc(g, x + k * 9, y, 3.2, on) : ring(g, x + k * 9, y, 2.8, off, 1.5); }
+function radial(g, x, y, r, c0, c1) { const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.05, x, y, r); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+
+// tempo: ring of bars, one orange bar walks round on every beat; bpm in the middle
+Object.assign(D.clock, { w: 96, h: 86, draw(g, m, W, H, now) {
+  if (m.flash !== m._lf) { m._lf = m.flash; m.beat = ((m.beat || 0) + 1) % 12; }
+  const cx = W / 2, cy = 38, t = th(m);
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2 - Math.PI / 2, big = k % 3 === 0;
+    g.strokeStyle = running && k === m.beat ? O : t.fg; g.lineWidth = big ? 6 : 4.5; g.lineCap = 'butt';
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * (big ? 22 : 26), cy + Math.sin(a) * (big ? 22 : 26)); g.lineTo(cx + Math.cos(a) * 35, cy + Math.sin(a) * 35); g.stroke(); }
+  num(g, String(Math.round(iv(m, 'bpm'))), cx, cy + 1, O, 13);
+} });
+
+// melody: a dot-matrix column per step, the note is a big circle; the playing one is orange with its number
+D.steps.draw = function (g, m, W, H) {
+  const t = th(m), cw = W / 16, top = 8, bot = H - 18;
+  for (let k = 0; k < 16; k++) {
+    const x = k * cw + cw / 2, y = lerp(bot, top, nv(m, 's' + k)), on = m.v.on[k], cur = m.cur === k && running;
+    for (let yy = top; yy <= bot; yy += 6) disc(g, x, yy, 1, k % 4 ? t.mu : '#4a4a4f');
+    if (cur && on) { disc(g, x, y, 10, O); num(g, String(m.v['s' + k]), x, y + 0.5, '#fff', 9); }
+    else on ? disc(g, x, y, 7, t.fg) : ring(g, x, y, 6, '#55555a', 2);
+    on ? disc(g, x, H - 6, 3.5, cur ? O : '#77777c') : ring(g, x, H - 6, 3, '#45454a', 1.5);
+  }
+};
+
+// beats: circles; rows = kick (orange), snare (white), hat (grey)
+D.beats.draw = function (g, m) {
+  for (let r = 0; r < 3; r++) for (let s = 0; s < 16; s++) {
+    const x = s * 14 + Math.floor(s / 4) * 2 + 6, y = r * 17 + 8.5, on = m.v.pat[r][s], cur = running && m.cur === s;
+    if (on) disc(g, x, y, 6, ROWC[r]); else disc(g, x, y, 4.5, cur ? '#55555a' : '#232325');
+    if (cur && on) ring(g, x, y, 6, '#000', 2);
+  }
+};
+
+// drums: big flat shapes that light up on a hit
+const hit = m => clamp(rms(m.A?.an) * 4);
+Object.assign(D.kick, { w: 80, h: 70, draw(g, m, W, H) {
+  const l = hit(m), cx = W / 2, cy = H / 2;
+  disc(g, cx, cy, 30, '#000'); disc(g, cx, cy, 10 + l * 16, l > 0.05 ? '#fff' : '#2a2a2c');
+  disc(g, cx, cy, 4, O);
+} });
+Object.assign(D.snare, { w: 80, h: 70, draw(g, m, W, H) {
+  const l = hit(m), cx = W / 2;
+  g.fillStyle = '#000'; g.fillRect(cx - 26, 28, 52, 26); disc(g, cx - 26 + 13, 54, 0, '#000');
+  g.beginPath(); g.ellipse(cx, 54, 26, 8, 0, 0, Math.PI); g.fill();
+  g.fillStyle = l > 0.05 ? O : '#000'; g.beginPath(); g.ellipse(cx, 28, 26, 8, 0, 0, 7); g.fill();
+  if (l <= 0.05) { g.fillStyle = '#e8e8e6'; g.beginPath(); g.ellipse(cx, 28, 22, 5.5, 0, 0, 7); g.fill(); }
+  g.strokeStyle = '#000'; g.lineWidth = 4; g.lineCap = 'round'; const up = (1 - l) * 6;
+  g.beginPath(); g.moveTo(cx - 30, 6 - up); g.lineTo(cx - 4, 22); g.moveTo(cx + 30, 8 - up); g.lineTo(cx + 6, 21); g.stroke();
+} });
+Object.assign(D.hat, { w: 80, h: 70, draw(g, m, W, H) {
+  const l = hit(m), cx = W / 2, gap = 2 + nv(m, 'decay') * 12, y = H / 2 - 4, c = l > 0.05 ? O : '#000';
+  g.fillStyle = '#000'; g.fillRect(cx - 2, y, 4, H - y - 4); g.fillRect(cx - 16, H - 8, 32, 4);
+  g.fillStyle = c; g.beginPath(); g.arc(cx, y - gap / 2, 28, Math.PI, 0); g.closePath(); g.fill();
+  g.beginPath(); g.ellipse(cx, y + gap / 2, 28, 7, 0, 0, Math.PI); g.closePath(); g.fill();
+} });
+
+// tone: a thick wave with an orange dot riding it
+Object.assign(D.osc, { w: 132, h: 72, draw(g, m, W, H, now) {
+  const sh = iv(m, 'wave'), fn = nv(m, 'freq'), p = ph(m, now, 0.25 + fn * 1.5), cyc = 1 + Math.round(fn * 3), cy = H / 2 - 5, A = H / 2 - 14;
+  g.strokeStyle = WH; g.lineWidth = 4.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
+  for (let i = 0; i <= 140; i++) { const x = i / 140; g.lineTo(8 + x * (W - 16), cy - waveY(sh, x * cyc + p) * A); }
+  g.stroke();
+  disc(g, 8, cy - waveY(sh, p) * A, 7, O);
+} });
+
+// noise: halftone dots
+Object.assign(D.noise, { w: 80, h: 70, draw(g, m, W, H) {
+  const lv = nv(m, 'level'), soft = iv(m, 'type');
+  for (let x = 6; x < W - 2; x += 7) for (let y = 6; y < H - 12; y += 7) { const r = Math.random() * 3.2 * lv; if (r > 0.4) disc(g, x, y, r, soft ? O : '#000'); }
+} });
+
+// envelope: a filled hill with big handles
+D.env.draw = function (g, m, W, H) {
+  const p = D.env.pts(m, W, H), lv = clamp(last(m.A?.an));
+  g.beginPath(); g.moveTo(4, p.b); g.lineTo(p.xa, p.t); g.quadraticCurveTo(p.xa + 3, p.sy, p.xd, p.sy); g.lineTo(p.xs, p.sy);
+  g.quadraticCurveTo(p.xs + 4, p.b, p.xr, p.b); g.closePath(); g.fillStyle = '#2a2a2c'; g.fill();
+  g.strokeStyle = WH; g.lineWidth = 3; g.lineJoin = 'round'; g.stroke();
+  [[p.xa, p.t, 0], [p.xd, p.sy, 1], [p.xr, p.b, 3]].forEach(([x, y, i]) => { disc(g, x, y, 6.5, TH.k.E[i]); if (i === 3) ring(g, x, y, 6.5, WH, 1.5); });
+  g.fillStyle = O; g.fillRect(W - 4, lerp(p.b, p.t, lv), 4, p.b - lerp(p.b, p.t, lv));
+};
+
+// wobble: glowing orange planet, white moon on an orbit (size = amount)
+Object.assign(D.lfo, { w: 120, h: 76, draw(g, m, W, H, now) {
+  const r = iv(m, 'rate'), dep = nv(m, 'depth'), sh = iv(m, 'shape'), p = ph(m, now, Math.min(r, 5)), cx = W / 2, cy = H / 2 - 4;
+  const rx = 18 + dep * 34, ry = rx * 0.45, a = p * Math.PI * 2, mx = cx + Math.cos(a) * rx, my = cy + Math.sin(a) * ry, back = Math.sin(a) < 0;
+  const moon = () => { g.fillStyle = WH; g.beginPath();
+    if (sh === 0) g.arc(mx, my, 6, 0, 7); else if (sh === 1) { g.moveTo(mx, my - 7); g.lineTo(mx + 7, my + 5); g.lineTo(mx - 7, my + 5); }
+    else if (sh === 2) { g.moveTo(mx - 7, my + 6); g.lineTo(mx + 7, my - 6); g.lineTo(mx + 7, my + 6); } else if (sh === 3) g.rect(mx - 6, my - 6, 12, 12);
+    else for (let k = 0; k < 4; k++) g.rect(mx - 7 + k * 4, my - 5 + ((k * 7) % 4) * 3, 3, 3); g.fill(); };
+  if (back) moon();
+  radial(g, cx, cy, 20, '#ff7a4f', '#3a0f02');
+  if (!back) moon();
+} });
+
+// dial: black knob with a white tick and the value in mono
+Object.assign(D.dial, { w: 72, h: 64, draw(g, m, W, H) {
+  const n = nv(m, 'val'), cx = 26, cy = H / 2, a = (0.75 + 1.5 * n) * Math.PI;
+  disc(g, cx, cy, 22, '#000'); g.strokeStyle = '#fff'; g.lineWidth = 3.5; g.lineCap = 'butt';
+  g.beginPath(); g.moveTo(cx + Math.cos(a) * 9, cy + Math.sin(a) * 9); g.lineTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20); g.stroke();
+  num(g, String(Math.round(n * 100)).padStart(2, '0'), W - 4, cy, O, 12, 'right');
+} });
+Object.assign(D.slider, { w: 30, h: 104, draw(g, m, W, H) {
+  const n = nv(m, 'val'); rr(g, W / 2 - 9, 2, 18, H - 4, 9); g.fillStyle = '#000'; g.fill();
+  const y = lerp(H - 11, 11, n); g.save(); rr(g, W / 2 - 9, 2, 18, H - 4, 9); g.clip(); g.fillStyle = O; g.fillRect(0, y, W, H); g.restore();
+  disc(g, W / 2, y, 6, '#fff');
+} });
+
+// random: black die, white pips, flashes white
+Object.assign(D.dice, { w: 64, h: 64, draw(g, m, W, H, now) {
+  const n = 1 + Math.min(5, Math.floor(((m.dv ?? 0) + 1) / 2 * 6)), f = Math.exp(-(now - (m.flash || -1e9)) / 180), s = 40;
+  g.save(); g.translate(W / 2, H / 2); g.rotate(f * 0.3);
+  rr(g, -s / 2, -s / 2, s, s, 9); g.fillStyle = f > 0.08 ? '#fff' : '#000'; g.fill();
+  const P6 = { 1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]],
+    5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]] }[n];
+  for (const [a, b] of P6) disc(g, -s / 2 + a * s / 4, -s / 2 + b * s / 4, 3.4, f > 0.08 ? '#000' : '#fff');
+  g.restore();
+} });
+
+// filter: solid black hill, orange dot on the cutoff
+Object.assign(D.filter, { w: 132, h: 72, draw(g, m, W, H) {
+  const fc = nv(m, 'cutoff'), Q = iv(m, 'res'), ty = iv(m, 'type'), base = H - 14, ys = [];
+  for (let i = 0; i <= 120; i++) { const x = i / 120, r = Math.pow(2, (x - fc) * 10), den = Math.sqrt((1 - r * r) ** 2 + (r / Q) ** 2);
+    const mag = ty === 0 ? 1 / den : ty === 1 ? r * r / den : (r / Q) / den; ys.push(base - clamp(0.55 + Math.log10(mag + 1e-6) * 0.22, 0, 1.08) * (base - 8)); }
+  g.beginPath(); g.moveTo(0, base); ys.forEach((y, i) => g.lineTo(i / 120 * W, y)); g.lineTo(W, base); g.closePath(); g.fillStyle = '#000'; g.fill();
+  const pi = Math.round(fc * 120); disc(g, fc * W, Math.min(...ys.slice(Math.max(0, pi - 8), pi + 8)) - 1, 6, O);
+} });
+
+// amp: two black doors that slide open with the level
+Object.assign(D.amp, { w: 84, h: 64, draw(g, m, W, H) {
+  const lv = Math.max(clamp(rms(m.A?.an) * 3), nv(m, 'level')), cx = W / 2, op = 1 + lv * 16;
+  disc(g, cx, H / 2, 6 + lv * 10, O);
+  g.fillStyle = '#000'; rr(g, cx - op - 16, 4, 16, H - 8, 4); g.fill(); rr(g, cx + op, 4, 16, H - 8, 4); g.fill();
+} });
+
+// crush: solid staircase
+Object.assign(D.crush, { w: 132, h: 46, draw(g, m, W, H, now) {
+  const a = nv(m, 'amt'), steps = Math.round(lerp(48, 5, a)), q = Math.round(lerp(30, 3, a)), p = ph(m, now, 0.3);
+  g.beginPath(); g.moveTo(0, H);
+  for (let i = 0; i < steps; i++) { const y = H / 2 - Math.round(Math.sin((i / steps * 2 + p) * Math.PI * 2) * q) / q * (H / 2 - 4);
+    g.lineTo(i / steps * W, y); g.lineTo((i + 1) / steps * W, y); }
+  g.lineTo(W, H); g.closePath(); g.fillStyle = '#000'; g.fill();
+} });
+
+// echo: one orange circle, then fading repeats
+Object.assign(D.echo, { w: 132, h: 66, draw(g, m, W, H) {
+  const gap = 10 + nv(m, 'time') * 30, fb = iv(m, 'fb'), mix = iv(m, 'mix'), cy = H / 2 - 3;
+  let a = 1, x = 18; disc(g, x, cy, 14, O);
+  for (let k = 0; k < 10 && a > 0.06; k++) { a *= fb; x += gap; if (x > W - 4) break;
+    g.globalAlpha = (0.3 + 0.7 * mix) * Math.max(0.2, a); disc(g, x, cy, 4 + 10 * a, WH); }
+  g.globalAlpha = 1;
+} });
+
+// reverb: glowing nested circles; more rings = bigger room, brighter = more reverb
+Object.assign(D.space, { w: 112, h: 76, draw(g, m, W, H) {
+  const rings = 2 + Math.round(nv(m, 'size') * 4), mix = nv(m, 'mix');
+  for (let k = rings; k >= 1; k--) { const r = 10 + k * (H / 2 - 12) / rings;
+    g.globalAlpha = 0.35 + 0.65 * mix; radial(g, W / 2 - (rings - k) * 3, H / 2 + (rings - k) * 0.5, r, k === 1 ? '#ff7a4f' : '#7a2208', k === 1 ? '#a52c07' : '#1a0602'); }
+  g.globalAlpha = 1;
+  num(g, String(Math.round(iv(m, 'size') * 10)).padStart(2, '0'), W / 2 - (rings - 1) * 3, H / 2 + 1, WH, 13, 'center', DOT);
+} });
+
+// volume: black capsule with a white meter and an orange handle
+Object.assign(D.gain, { w: 30, h: 104, draw(g, m, W, H) {
+  const n = nv(m, 'level'), lv = clamp(rms(m.A?.an) * 3), y = lerp(H - 10, 10, n);
+  rr(g, W / 2 - 9, 2, 18, H - 4, 9); g.fillStyle = '#000'; g.fill();
+  g.fillStyle = WH; g.fillRect(W / 2 - 2, lerp(H - 10, 10, lv), 4, (H - 20) * lv);
+  g.fillStyle = O; g.fillRect(W / 2 - 9, y - 3, 18, 6);
+} });
+
+// speakers: cone pulsing in orange; bars around = volume
+Object.assign(D.out, { w: 88, h: 80, draw(g, m, W, H) {
+  const lv = clamp(rms(m.A?.an) * 3), n = nv(m, 'vol'), cx = W / 2, cy = H / 2;
+  for (let k = 0; k < 16; k++) { const a = (0.75 + 1.5 * k / 15) * Math.PI; g.strokeStyle = k / 15 <= n ? WH : '#2e2e31'; g.lineWidth = 4; g.lineCap = 'butt';
+    g.beginPath(); g.moveTo(cx + Math.cos(a) * 30, cy + Math.sin(a) * 30); g.lineTo(cx + Math.cos(a) * 38, cy + Math.sin(a) * 38); g.stroke(); }
+  disc(g, cx, cy, 24, '#1c1c1e'); radial(g, cx, cy, 10 + lv * 12, '#ff7a4f', '#7a2208');
+} });
+
+/* ---------------- more inlets: everything that can be patched, is ---------------- */
+// melody: + restart, + new rhythm, + transpose and length as parameters
+Object.assign(D.steps.params, { shift: { min: -12, max: 12, v: 0, step: 1, fmt: v => (v > 0 ? '+' : '') + v }, len: { min: 1, max: 16, v: 16, step: 1 } });
+D.steps.ins = [{ id: 'clock', k: 'gate' }, { id: 'dice', k: 'gate' }, { id: 'reset', k: 'gate' }, { id: 'rhythm', k: 'gate' }];
+D.steps.pin = ['shift', 'len']; D.steps.enc = ['shift', 'len'];
+{ const b0 = D.steps.build; D.steps.build = (c, m) => { const A = b0(c, m), w = A.nodes[0];
+    const sum = c.createGain(), k = c.createConstantSource(), sc = c.createGain(); sc.gain.value = 1 / 12; k.offset.value = 0; k.start();
+    w.connect(sum, 0); k.connect(sc); sc.connect(sum);
+    Object.assign(A.ins, { reset: [w, 1], rhythm: [w, 3] }); A.outs.pitch = [sum, 0];
+    A.params.shift = k.offset; A.params.len = w.parameters.get('len'); A.nodes.push(sum, k, sc); return A; }; }
+{ const d0 = D.steps.draw; D.steps.draw = (g, m, W, H, now) => { d0(g, m, W, H, now);
+    const n = Math.round(iv(m, 'len')), cw = W / 16; if (n < 16) { g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(n * cw, 0, (16 - n) * cw, H); } }; }
+// beats: + new random pattern
+D.beats.ins = [{ id: 'clock', k: 'gate' }, { id: 'dice', k: 'gate' }];
+D.beats.build = (c, m) => { const w = wk(c, 'nr-grid', { ni: 2, no: 3 }); w.port.postMessage({ pat: m.v.pat });
+  w.port.onmessage = e => e.data === 'rnd' ? randPattern(m) : (m.cur = e.data);
+  return { nodes: [w], ins: { clock: [w, 0], dice: [w, 1] }, outs: { r0: [w, 0], r1: [w, 1], r2: [w, 2] }, port: w.port }; };
+// drums: the hidden sound controls become real parameters
+Object.assign(D.kick.params, { sweep: { min: 0, max: 1, v: 0.55, ...pct }, drive: { min: 0, max: 1, v: 0.2, ...pct } });
+D.kick.pin = D.kick.enc = ['pitch', 'decay', 'sweep', 'drive'];
+D.snare.params.snappy = { min: 0, max: 1, v: 0.65, ...pct };
+D.snare.pin = D.snare.enc = ['pitch', 'decay', 'snappy'];
+for (const [t, ids] of [['kick', ['sweep', 'drive']], ['snare', ['snappy']]]) {
+  const b0 = D[t].build; D[t].build = (c, m) => { const A = b0(c, m), w = A.nodes[0]; for (const id of ids) A.params[id] = w.parameters.get(id); return A; };
+}
+
+/* ---------------- choices are always visible: one button per option ---------------- */
+const OPT = {
+  sine: 'M1 7C3.5-1 8.5-1 11 7S18.5 15 21 7', tri: 'M1 7L6 2 16 12 21 7', saw: 'M1 12L11 2V12L21 2V12', sqr: 'M1 12V2H11V12H21V2',
+  rnd: 'M1 9H5V3H9V11H13V5H17V10H21', white: 'M1 7L3 2 5 11 7 3 9 12 11 1 13 10 15 4 17 12 19 3 21 8', pink: 'M1 7C4 2 6 11 9 7S14 3 17 8 20 9 21 7',
+  LP: 'M1 5H12C15 5 15 2 16.5 5S19 12 21 12', HP: 'M1 12C3 12 4 5 5.5 5S7 2 10 5H21', BP: 'M1 12C6 12 7 2 11 2S16 12 21 12',
+};
+D.osc.opts = { wave: ['sine', 'tri', 'saw', 'sqr'] }; D.osc.enc = ['freq'];
+D.noise.opts = { type: ['white', 'pink'] }; D.noise.enc = ['level'];
+D.lfo.opts = { shape: ['sine', 'tri', 'saw', 'sqr', 'rnd'] }; D.lfo.enc = ['rate', 'depth'];
+D.filter.opts = { type: ['LP', 'HP', 'BP'] }; D.filter.enc = ['cutoff', 'res'];
+// wobble: clock input (one wave per tick, phase-locked; pick the rate on the tempo tile) + restart input
+D.lfo.ins = [{ id: 'clock', k: 'gate' }, { id: 'reset', k: 'gate' }];
+{ const b0 = D.lfo.build; D.lfo.build = (c, m) => {
+    const w = wk(c, 'nr-lfo', { ni: 2 }), g = c.createGain(), pr = P(w, ['rate', 'shape']); w.connect(g);
+    w.port.onmessage = e => { m.syncHz = e.data.hz; m.el?.classList.toggle('synced', !!e.data.hz); };
+    return { nodes: [w, g], ins: { clock: [w, 0], reset: [w, 1] }, outs: { out: [g] }, port: w.port,
+      params: { rate: pr.rate, depth: g.gain }, set: { shape: i => pr.shape.value = i } }; }; }
+{ const d0 = D.lfo.draw; D.lfo.draw = (g, m, W, H, now) => { const s = m.syncHz; if (!s) return d0(g, m, W, H, now);
+    const r0 = m.v.rate; m.v.rate = s; m.live && (m.live._r = m.live.rate, delete m.live.rate);
+    try { d0(g, m, W, H, now); } finally { m.v.rate = r0; m.live && m.live._r != null && (m.live.rate = m.live._r, delete m.live._r); } }; }
+const OPTNAME = { sine: 'smooth', tri: 'soft', saw: 'bright', sqr: 'hollow', rnd: 'random steps', white: 'bright hiss', pink: 'soft hiss',
+  LP: 'darker (cut highs)', HP: 'thinner (cut lows)', BP: 'middle only' };
+function renderOpts(m, el) {
+  const d = D[m.type]; if (!d.opts) return; m.optb = {};
+  for (const [id, list] of Object.entries(d.opts)) {
+    const row = h('div', 'opts');
+    m.optb[id] = list.map((o, i) => { const b = h('button', OPT[o] ? '' : 'tx', OPT[o] ? `<svg viewBox="0 0 22 14"><path d="${OPT[o]}"/></svg>` : o);
+      const nm = OPTNAME[o] || o; b.title = nm; b.setAttribute('aria-label', nm);
+      b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => setVal(m, id, i); row.append(b); return b; });
+    el.append(row);
+  }
+}
+
+D.clock.outs = ['d16', 'd8', 'd4', 'd2', 'x1', 'x2', 'x4', 'x8', 'x16'].map(id => ({ id, k: 'gate' }));
+{ const b0 = D.clock.build; D.clock.build = (c, m) => { const A = b0(c, m), w = A.nodes[0];
+    A.outs = Object.fromEntries(D.clock.outs.map((o, i) => [o.id, [w, i]])); return A; }; }
+D.clock.h = 76;
+// every drum gets its own volume knob (last knob, its own input)
+for (const T of Object.values(TH)) T.E[4] ||= { k: '#ffa184', o: '#5a1a06', l: '#ff9f80', g: '#3a3a3e' }[Object.keys(TH).find(k => TH[k] === T)];
+for (const t of ['kick', 'snare', 'hat']) {
+  D[t].params.vol = { min: 0, max: 1.5, v: 1, ...pct };
+  D[t].pin = [...D[t].pin, 'vol']; D[t].enc = [...D[t].enc, 'vol'];
+  const b0 = D[t].build; D[t].build = (c, m) => { const A = b0(c, m), w = A.nodes[0], g = c.createGain();
+    w.disconnect(); w.connect(g); g.connect(A.an); A.outs.out = [g]; A.params.vol = g.gain; A.nodes.push(g);
+    w.port.onmessage = () => { m.hitT = performance.now(); }; return A; };
+}
+D.steps.w = 336;
+// drum hits: detect the attack from the output level, animate from that moment
+const hitAge = (m, now) => m.hitT == null ? 1e9 : Math.max(0, now - m.hitT);
+// kick: the head jumps, the beater dot flashes, a ring rolls out
+Object.assign(D.kick, { draw(g, m, W, H, now) {
+  const dt = hitAge(m, now), e = Math.exp(-dt / 90), cx = W / 2, cy = H / 2;
+  if (dt < 420) { g.strokeStyle = `rgba(0,0,0,${0.7 * (1 - dt / 420)})`; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 28 + dt * 0.06, 0, 7); g.stroke(); }
+  disc(g, cx, cy, 28 * (1 + 0.07 * e), '#000');
+  disc(g, cx, cy, 18 * (1 + 0.1 * e), '#1e1e20');
+  disc(g, cx, cy, 6 + 9 * e, e > 0.05 ? '#fff' : O);
+} });
+// hi-hat: two flat cymbals on a stand; open = more length; on a hit the top one tips and rings
+Object.assign(D.hat, { draw(g, m, W, H, now) {
+  const dt = hitAge(m, now), e = Math.exp(-dt / 70), cx = W / 2, gap = 2 + nv(m, 'decay') * 10, y = 24;
+  g.fillStyle = '#000';
+  g.fillRect(cx - 1.5, y, 3, H - y - 10);
+  g.beginPath(); g.moveTo(cx, H - 14); g.lineTo(cx - 14, H - 4); g.lineTo(cx + 14, H - 4); g.closePath(); g.fill();
+  g.beginPath(); g.ellipse(cx, y + gap, 28, 4, 0, 0, 7); g.fill();
+  g.save(); g.translate(cx, y); g.rotate(Math.sin(dt / 25) * 0.14 * e);
+  g.beginPath(); g.ellipse(0, -e * 4, 28, 4, 0, 0, 7); g.fillStyle = e > 0.08 ? O : '#000'; g.fill();
+  disc(g, 0, -e * 4 - 4, 4, e > 0.08 ? O : '#000'); g.restore();
+  if (e > 0.08) { g.strokeStyle = `rgba(255,79,31,${e})`; g.lineWidth = 2.5; g.lineCap = 'round';
+    for (const [dx, dy] of [[-36, -6], [36, -6], [-31, -15], [31, -15]]) { g.beginPath(); g.moveTo(cx + dx * 0.9, y + dy * 0.6); g.lineTo(cx + dx * 1.1, y + dy * 1.2); g.stroke(); } }
+} });
+/* ---------------- state ---------------- */
+const M = new Map(); let cables = []; let nid = 1;
+const view = { x: 0, y: 0, z: 1 };
+const vp = document.getElementById('vp'), world = document.getElementById('world'), CG = document.getElementById('cg'), valEl = document.getElementById('val');
+const inlets = t => { const d = D[t]; return [...(d.ins || []), ...(d.pin || []).map(p => ({ id: 'k:' + p, k: 'cv', p }))]; };
+function defaults(t) { const d = D[t], v = {}; for (const [id, k] of Object.entries(d.params || {})) v[id] = k.v; d.init?.(v); return v; }
+
+/* ---------------- engine ---------------- */
+function buildAudio(m) {
+  const A = D[m.type].build(ctx, m); A.nodes ||= []; A.ins ||= {}; A.outs ||= {}; A.params ||= {}; A.set ||= {}; A.map = {};
+  m.A = A; for (const id of Object.keys(D[m.type].params || {})) applyVal(m, id, m.v[id], true);
+}
+let sink = null;
+// a cable into a parameter inlet goes through nr-map: value = base + 0.5 * signal (normalized)
+function ensureMap(m, id) {
+  const A = m.A; if (A.map[id]) return A.map[id];
+  const k = D[m.type].params[id], p = A.params[id], mode = p ? 'param' : 'msg';
+  const opts = k.o ? { count: k.o, mode } : { min: k.min, max: k.max, exp: !!k.exp, step: k.step || 0, mode };
+  const n = new AudioWorkletNode(ctx, 'nr-map', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1,
+    channelCountMode: 'explicit', processorOptions: opts, parameterData: { base: toN(k, m.v[id]), amt: 0.5 } });
+  if (p) { p.cancelScheduledValues(0); p.value = 0; n.connect(p); }
+  else { if (!sink) { sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination); } n.connect(sink); }
+  n.port.onmessage = e => { const { q, v } = e.data; if (q !== undefined && A.set[id]) A.set[id](q); if (v !== undefined) (m.live ||= {})[id] = v; };
+  A.map[id] = n; return n;
+}
+function dropMap(m, id) {
+  const n = m.A?.map[id]; if (!n) return;
+  try { n.disconnect(); } catch (e) {} n.port.postMessage('kill'); delete m.A.map[id]; delete m.live?.[id];
+  applyVal(m, id, m.v[id], true);
+}
+function applyVal(m, id, val, now) {
+  const A = m.A; if (!A) return;
+  if (A.map[id]) { A.map[id].parameters.get('base').value = toN(D[m.type].params[id], val); return; }
+  if (A.set[id]) return A.set[id](val);
+  const p = A.params[id]; if (!p) return; if (now) p.value = val; else tgt(p, val);
+}
+function setVal(m, id, v) { m.v[id] = v; applyVal(m, id, v); showVal(m, id); save(); }
+const setN = (m, id, n) => { const k = D[m.type].params[id], v = fromN(k, n); if (v !== m.v[id]) setVal(m, id, v); else showVal(m, id); };
+const nudge = (m, id, dn) => { const k = D[m.type].params[id]; m.n ??= {}; m.n[id] = clamp((m.n[id] ?? toN(k, m.v[id])) + dn); setN(m, id, m.n[id]); };
+function kill(A) { for (const n of [...A.nodes, ...Object.values(A.map || {})]) {
+  try { n.stop && n.stop(); } catch (e) {} try { n.disconnect(); } catch (e) {} if (n.port) n.port.postMessage('kill'); } }
+function wire(c, on) {
+  if (!ctx) return;
+  const a = M.get(c.f[0])?.A, tm = M.get(c.t[0]), b = tm?.A; if (!a || !b) return;
+  const o = a.outs[c.f[1]]; if (!o) return;
+  const pin = c.t[1].startsWith('k:'), id = c.t[1].slice(2);
+  const i = pin ? (on ? [ensureMap(tm, id), 0] : [b.map[id], 0]) : b.ins[c.t[1]];
+  if (!i || !i[0]) return;
+  try { if (i[0] instanceof AudioParam) on ? o[0].connect(i[0], o[1] || 0) : o[0].disconnect(i[0], o[1] || 0);
+    else on ? o[0].connect(i[0], o[1] || 0, i[1] || 0) : o[0].disconnect(i[0], o[1] || 0, i[1] || 0); } catch (e) { console.warn('wire', e); }
+  if (!on && pin && !cables.some(x => x !== c && x.t[0] === c.t[0] && x.t[1] === c.t[1])) dropMap(tm, id);
+}
+async function startAudio() {
+  ctx = new AudioContext({ latencyHint: 'interactive' });
+  master = ctx.createDynamicsCompressor();
+  master.threshold.value = -8; master.knee.value = 6; master.ratio.value = 12; master.attack.value = 0.003; master.release.value = 0.2;
+  master.connect(ctx.destination);
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+  for (const m of M.values()) buildAudio(m);
+  for (const c of cables) wire(c, true);
+}
+async function togglePlay() {
+  if (!ctx) { await startAudio(); running = true; }
+  else if (running) { await ctx.suspend(); running = false; } else { await ctx.resume(); running = true; }
+  const b = document.getElementById('play'); b.classList.toggle('on', running); b.classList.remove('idle');
+  document.getElementById('pi').setAttribute('d', running ? 'M5 3h3.5v14H5zM11.5 3H15v14h-3.5z' : 'M5 3l12 7-12 7z');
+}
+const PENTA = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+function randRhythm(m) { flash(m, 'rhythm'); m.v.on = m.v.on.map((_, k) => k === 0 || Math.random() < 0.75 ? 1 : 0); m.A?.port.postMessage({ on: m.v.on }); save(); }
+function randPattern(m) { flash(m, 'dice');
+  const P = [[0.9, 0, 0, 0.15, 0.6, 0, 0.2, 0, 0.85, 0, 0.1, 0.2, 0.5, 0, 0.25, 0.1], [0, 0, 0, 0, 0.95, 0, 0, 0.1, 0, 0.1, 0, 0, 0.95, 0, 0.15, 0.2], [0.5, 0.3, 0.8, 0.3]];
+  m.v.pat = [0, 1, 2].map(r => [...Array(16)].map((_, s) => Math.random() < (r < 2 ? P[r][s] : P[2][s % 4]) ? 1 : 0));
+  m.A?.port.postMessage({ pat: m.v.pat }); save(); }
+function randNotes(m) { flash(m, 'dice'); for (let k = 0; k < 16; k++) { const v = PENTA[Math.floor(Math.random() * PENTA.length)] - 12; m.v['s' + k] = v; applyVal(m, 's' + k, v); } save(); }
+
+/* ---------------- UI ---------------- */
+function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+const jx = (i, n, W) => n === 1 ? 6 : 6 + i * (W - 12) / (n - 1);   // tab centre inside the face
+const TIPK = { audio: 'sound', cv: 'control', gate: 'beat' };
+function tipFor(m, p, dir) {
+  if (p.p) { const k = D[m.type].params[p.p]; return `${p.p} ← control`; }
+  return `${p.id} (${TIPK[p.k]} ${dir})`;
+}
+// I/O sits next to what it changes: raw inputs on top, outputs at the bottom, a parameter's input right above its knob
+// (or left of its option buttons). Triangles show the direction: ▼ into the tile on top, ▼ out of it at the bottom.
+const LBL = { bpm: 'bpm', freq: 'pitch', level: 'level', a: 'rise', d: 'fall', s: 'hold', r: 'fade', rate: 'speed', depth: 'amount',
+  cutoff: 'bright', res: 'ring', amt: 'crush', time: 'time', fb: 'repeat', mix: 'wet', size: 'size', vol: 'volume', pitch: 'pitch',
+  decay: 'length', sweep: 'punch', drive: 'drive', snappy: 'snap', shift: 'shift', len: 'steps', val: 'value', wave: 'wave', type: 'type', shape: 'shape' };
+const INL = { clock: 'clock', dice: 'shuffle', reset: 'restart', rhythm: 'new rhythm', hit: 'hit', notes: 'notes', gate: 'gate', in: 'in', ctl: 'open' };
+const OUTL = { out: 'out', env: 'env', pitch: 'notes', gate: 'gate', r0: 'kick', r1: 'snare', r2: 'hat',
+  d16: '/16', d8: '/8', d4: '/4', d2: '/2', x1: '×1', x2: '×2', x4: '×4', x8: '×8', x16: '×16' };
+// signal flows left -> right: inputs in a column on the left, outputs on the right, a parameter's input just left of its knob
+function renderObj(m) {
+  const d = D[m.type], el = h('div', 'obj'); el.dataset.mid = m.id; m.el = el; el.title = d.name;
+  const T = TH[d.th]; el.style.background = T.bg; el.style.setProperty('--mu', T.mu); el.style.setProperty('--fg', T.fg);
+  el.append(h('div', 'nm', d.name.split(' — ')[0].toLowerCase()));
+  const bd = h('div', 'bd'), mid = h('div', 'mid'); el.append(bd);
+  const ins = inlets(m.type), place = new Set([...(d.enc || []), ...Object.keys(d.opts || {})]);
+  const rin = new Set(Object.values(d.rowIn || {})), left = ins.filter(p => (!p.p || !place.has(p.p)) && !rin.has(p.id));
+  if (left.length) { const c = h('div', 'io ins'); for (const p of left) c.append(port(m, p, 'in', p.p ? LBL[p.p] || p.p : INL[p.id] || p.id)); bd.append(c); }
+  bd.append(mid);
+  const cv = h('canvas', d.cls || ''); const dpr = devicePixelRatio || 1;
+  cv.width = d.w * dpr; cv.height = d.h * dpr; cv.style.width = d.w + 'px'; cv.style.height = d.h + 'px';
+  m.g = cv.getContext('2d'); m.g.scale(dpr, dpr); mid.append(cv);
+  renderOpts(m, mid);
+  for (const id of Object.keys(d.opts || {})) { const p = ins.find(q => q.p === id); if (p) m.optb[id][0].parentElement.prepend(jackEl0(m, p, 'in'));
+    const ri = d.rowIn?.[id] && ins.find(q => q.id === d.rowIn[id]);
+    if (ri) { const row = m.optb[id][0].parentElement; row.classList.add('ri'); row.prepend(jackEl0(m, ri, 'in'), h('span', 'pl', INL[ri.id] || ri.id)); } }
+  if (d.enc) { const row = h('div', 'encs'); m.enc = {};
+    d.enc.forEach((id, i) => { const col = h('div', 'kc'), top = h('div', 'kr'), c = T.E[i], p = ins.find(q => q.p === id);
+      if (p) top.append(jackEl0(m, p, 'in'));
+      const e = h('div', 'enc', '<b></b>'); e.dataset.p = id; e.style.setProperty('--c', c); e.style.setProperty('--tk', lumDark(c) ? '#fff' : '#000');
+      e.title = (LBL[id] || id) + ' — drag up/down, double-click resets'; m.enc[id] = e;
+      top.append(e); col.append(top, h('span', 'kl', LBL[id] || id)); row.append(col); });
+    mid.append(row); }
+  if (d.outs?.length) { const c = h('div', 'io outs'); for (const p of d.outs) c.append(port(m, p, 'out', OUTL[p.id] || p.id)); bd.append(c); }
+  el.append(h('button', 'del', '×'));
+  el.style.left = m.x + 'px'; el.style.top = m.y + 'px';
+  world.append(el);
+}
+const ICO = {
+  dice: '<rect x="2.5" y="2.5" width="15" height="15" rx="4"/><circle class="f" cx="7" cy="7" r="1.4"/><circle class="f" cx="13" cy="13" r="1.4"/><circle class="f" cx="13" cy="7" r="1.4"/><circle class="f" cx="7" cy="13" r="1.4"/><circle class="f" cx="10" cy="10" r="1.4"/>',
+  restart: '<path d="M4.5 10a5.5 5.5 0 1 0 1.8-4"/><path d="M4 3v4h4"/>',
+  rhythm: '<path d="M3 16V9M7.5 16V4M12 16v-4M16.5 16V7"/>',
+};
+const BTN = {
+  steps: { dice: ['dice', 'New random notes', m => randNotes(m)], reset: ['restart', 'Back to the first step', m => restartSeq(m)], rhythm: ['rhythm', 'New random rhythm (some steps rest)', m => randRhythm(m)] },
+  beats: { dice: ['dice', 'New random beat', m => randPattern(m)] },
+  lfo: { reset: ['restart', 'Start the wave from the beginning', m => { m.A?.port.postMessage({ reset: 1 }); flash(m, 'reset'); }] },
+};
+function restartSeq(m) { m.A?.port.postMessage({ reset: 1 }); m.cur = -1; flash(m, 'reset'); }
+function flash(m, id) { const b = m.el?.querySelector(`.tb[data-b="${id}"]`); if (!b) return; b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); }
+function port(m, p, dir, label) { const w = h('div', 'pt ' + dir), j = jackEl0(m, p, dir), l = h('span', 'pl', label);
+  const bt = dir === 'in' && BTN[m.type]?.[p.id];
+  if (bt) { const b = h('button', 'tb', `<svg viewBox="0 0 20 20">${ICO[bt[0]]}</svg>`); b.dataset.b = p.id; b.title = bt[1]; b.setAttribute('aria-label', bt[1]);
+    b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => bt[2](m); w.append(j, b, l); }
+  else dir === 'in' ? w.append(j, l) : w.append(l, j);
+  return w; }
+function jackEl0(m, p, dir) {
+  const j = h('span', 'jack ' + dir); Object.assign(j.dataset, { mid: m.id, pid: p.id, dir, k: p.k });
+  j.style.setProperty('--k', p.c || (p.p ? pcol(m.type, p.p) : 'var(--fg)')); j.title = tipFor(m, p, dir); return j;
+}
+function showVal(m, id) {
+  if (!drag || drag.m !== m) return; const k = D[m.type].params[id]; if (k.o) return;
+  valEl.textContent = fmt(k, m.v[id]); valEl.style.display = 'block';
+  valEl.style.left = drag.cx + 14 + 'px'; valEl.style.top = drag.cy - 28 + 'px';
+}
+
+/* modules & cables */
+function addObj(type, x, y, v, id) {
+  const m = { id: id || 'o' + nid++, type, x: Math.round(x), y: Math.round(y), v: Object.assign(defaults(type), structuredClone(v || {})) };
+  if (type === 'steps' && m.v.on.length < 16) { const o = m.v.on; m.v.on = [...o, ...o];
+    for (let k = 8; k < 16; k++) if (v?.['s' + k] == null) m.v['s' + k] = m.v['s' + (k - 8)]; }
+  M.set(m.id, m); renderObj(m); if (ctx) buildAudio(m); return m;
+}
+function removeObj(id) {
+  const m = M.get(id); if (!m) return;
+  cables = cables.filter(c => { if (c.f[0] === id || c.t[0] === id) { wire(c, false); return false; } return true; });
+  if (m.A) kill(m.A); m.el.remove(); M.delete(id); drawCables(); save();
+}
+function addCable(f, t) {
+  if (cables.some(c => c.f + '' === f + '' && c.t + '' === t + '')) return;
+  const c = { f, t }; cables.push(c); wire(c, true); drawCables(); save();
+}
+function removeCable(c) { wire(c, false); cables = cables.filter(x => x !== c); drawCables(); save(); }
+function clearAll() { for (const m of M.values()) { if (m.A) kill(m.A); m.el.remove(); } M.clear(); cables = []; drawCables(); }
+
+const outKind = f => (D[M.get(f[0])?.type]?.outs || []).find(o => o.id === f[1])?.k || 'audio';
+const jackQ = (mid, pid, dir) => world.querySelector(`.jack[data-mid="${mid}"][data-pid="${CSS.escape(pid)}"][data-dir="${dir}"]`);
+function jackPos(mid, pid, dir) { const j = jackQ(mid, pid, dir); if (!j) return null; const r = j.getBoundingClientRect();
+  return [r.left + r.width / 2, r.top + r.height / 2]; }
+function cpath(a, b) { const v = Math.max(30, Math.min(140, Math.abs(b[0] - a[0]) * 0.45 + Math.abs(b[1] - a[1]) * 0.2)) * view.z;
+  return `M${a[0]},${a[1]} C${a[0] + v},${a[1]} ${b[0] - v},${b[1]} ${b[0]},${b[1]}`; }
+function cableSvg(a, b, kind, i, col, side) {
+  const d = cpath(a, b, side), w = Math.max(1.3, 2 * view.z), c = col || (kind === 'audio' ? '#ededeb' : '#9aa0a8'), r = 2.8 * view.z;
+  const vis = `<path class="w" d="${d}" stroke="${c}" stroke-width="${w}"/>` +
+    `<circle cx="${a[0]}" cy="${a[1]}" r="${r}" fill="${c}"/><circle cx="${b[0]}" cy="${b[1]}" r="${r}" fill="${c}"/>`;
+  return `<g${i != null ? ` data-i="${i}"` : ' class="tmp"'}>${vis}${i != null ? `<path class="hit" d="${d}"/>` : ''}</g>`;
+}
+let cdrag = null;
+// two colours only: sound = white, everything else (control, beats) = grey
+function cableCol() { return null; }
+function drawCables() {
+  let s = '';
+  cables.forEach((c, i) => { const a = jackPos(c.f[0], c.f[1], 'out'), b = jackPos(c.t[0], c.t[1], 'in'); if (a && b) s += cableSvg(a, b, outKind(c.f), i, cableCol(c.f, c.t)); });
+  if (cdrag) { const p = jackPos(cdrag.mid, cdrag.pid, cdrag.dir);
+    if (p) { const [a, b] = cdrag.dir === 'out' ? [p, cdrag.pt] : [cdrag.pt, p]; s += cableSvg(a, b, cdrag.k, null, cdrag.dir === 'out' ? cableCol([cdrag.mid, cdrag.pid]) : null); } }
+  CG.innerHTML = s;
+}
+
+/* interaction */
+function applyView() { world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`; drawCables(); }
+function zoomAt(cx, cy, f) { const nz = clamp(view.z * f, 0.3, 2.5); f = nz / view.z;
+  view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.z = nz; applyView(); save(); }
+const fits = () => true;
+function beginCable(end, cx, cy) {
+  const k = jackQ(end.mid, end.pid, end.dir)?.dataset.k || 'audio';
+  cdrag = { ...end, k: end.dir === 'out' ? k : 'cv', pt: [cx, cy] };
+  world.querySelectorAll('.jack').forEach(j => j.classList.add(j.dataset.dir !== end.dir && fits(k, j.dataset.k) ? 'ok' : 'no'));
+  document.body.classList.add('patching'); drawCables();
+}
+// which cable is under the pointer while dragging (hit paths are switched off during a drag, so probe briefly)
+function cableAt(x, y) { const b = document.body; b.classList.remove('patching');
+  const g = document.elementFromPoint(x, y)?.closest('#cables g[data-i]'); b.classList.add('patching'); return g ? +g.dataset.i : null; }
+function endPatching() { document.body.classList.remove('patching'); world.querySelectorAll('.jack.ok,.jack.no').forEach(j => j.classList.remove('ok', 'no')); }
+
+let drag = null, mdrag = null, chit = null, ztop = 1, sel = null;
+function select(m) { sel?.el.classList.remove('sel'); sel = m; m?.el.classList.add('sel'); }
+world.addEventListener('pointerdown', e => {
+  const o = e.target.closest('.obj'); if (!o) return;
+  e.stopPropagation(); const m = M.get(o.dataset.mid); o.style.zIndex = ++ztop;
+  if (e.target.closest('.del')) return removeObj(m.id);
+  const j = e.target.closest('.jack');
+  if (j) { e.preventDefault(); const { mid, pid, dir } = j.dataset;
+    if (dir === 'in') { const c = [...cables].reverse().find(c => c.t[0] === mid && c.t[1] === pid);
+      if (c) { removeCable(c); return beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); } }
+    return beginCable({ mid, pid, dir }, e.clientX, e.clientY); }
+  select(m);
+  const en = e.target.closest('.enc');
+  if (en) { const id = en.dataset.p; m.n = {};
+    drag = { m, s: 1, r: en.getBoundingClientRect(), sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, cx: e.clientX, cy: e.clientY, moved: false,
+      h: { move: (dx, dy) => nudge(m, id, -dy / 160) } };
+    en.setPointerCapture(e.pointerId); showVal(m, id); return; }
+  if (e.target.tagName === 'CANVAS' && !e.altKey && !e.metaKey) {
+    const r = e.target.getBoundingClientRect(), d = D[m.type], s = d.w / r.width, x = (e.clientX - r.left) * s, y = (e.clientY - r.top) * s;
+    m.n = {}; drag = { m, s, r, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, cx: e.clientX, cy: e.clientY, moved: false, x, y };
+    drag.h = d.press ? d.press(m, x, y, d.w, d.h) : null; e.target.setPointerCapture(e.pointerId);
+    return;
+  }
+  mdrag = { m, sx: e.clientX, sy: e.clientY, x: m.x, y: m.y };
+});
+CG.addEventListener('pointerdown', e => {
+  const g = e.target.closest('g[data-i]'); if (!g) return; e.stopPropagation();
+  const c = cables[+g.dataset.i], b = jackPos(c.t[0], c.t[1], 'in');
+  if (b && Math.hypot(b[0] - e.clientX, b[1] - e.clientY) < 16) { removeCable(c); return beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); }
+  chit = { c, x: e.clientX, y: e.clientY };
+});
+addEventListener('pointermove', e => {
+  if (cdrag) { cdrag.pt = [e.clientX, e.clientY]; drawCables(); cdrag.over = cableAt(e.clientX, e.clientY);
+    if (cdrag.over != null) CG.querySelector(`g[data-i="${cdrag.over}"]`)?.classList.add('drop'); }
+  if (drag) {
+    const dx = (e.clientX - drag.lx) * drag.s, dy = (e.clientY - drag.ly) * drag.s; drag.lx = e.clientX; drag.ly = e.clientY;
+    drag.cx = e.clientX; drag.cy = e.clientY;
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
+    if (drag.h && (drag.moved || drag.h.abs)) drag.h.move(e.shiftKey ? dx / 4 : dx, e.shiftKey ? dy / 4 : dy, (e.clientX - drag.r.left) * drag.s, (e.clientY - drag.r.top) * drag.s);
+  }
+  if (mdrag) { const { m } = mdrag; m.x = Math.round(mdrag.x + (e.clientX - mdrag.sx) / view.z); m.y = Math.round(mdrag.y + (e.clientY - mdrag.sy) / view.z);
+    m.el.style.left = m.x + 'px'; m.el.style.top = m.y + 'px'; drawCables(); }
+});
+addEventListener('pointerup', e => {
+  if (cdrag) {
+    const j = document.elementFromPoint(e.clientX, e.clientY)?.closest('.jack'), over = j ? null : cableAt(e.clientX, e.clientY); endPatching();
+    if (j && j.dataset.dir !== cdrag.dir) { const o = cdrag.dir === 'out' ? cdrag : j.dataset, i = cdrag.dir === 'out' ? j.dataset : cdrag; addCable([o.mid, o.pid], [i.mid, i.pid]); }
+    else if (over != null) {
+      // dropped on a cable: the dragged end takes its place (a new source for its input, or a new input for its source)
+      const c = cables[over]; removeCable(c);
+      cdrag.dir === 'out' ? addCable([cdrag.mid, cdrag.pid], c.t) : addCable(c.f, [cdrag.mid, cdrag.pid]);
+    }
+    cdrag = null; drawCables();
+  }
+  if (drag) { const d = D[drag.m.type]; if (!drag.moved && d.click) d.click(drag.m, drag.x, drag.y, d.w, d.h); drag = null; valEl.style.display = 'none'; save(); }
+  if (mdrag) { mdrag = null; save(); }
+  if (chit) { if (Math.hypot(e.clientX - chit.x, e.clientY - chit.y) < 5) removeCable(chit.c); chit = null; }
+});
+world.addEventListener('dblclick', e => { const en = e.target.closest('.enc'); if (!en) return;
+  const m = M.get(en.closest('.obj').dataset.mid), id = en.dataset.p; setVal(m, id, D[m.type].params[id].v); });
+addEventListener('keydown', e => {
+  if (e.target !== document.body) return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && sel) { removeObj(sel.id); sel = null; }
+});
+// pan & pinch on empty canvas
+const ptrs = new Map(); let pan = null, pinchD = 0;
+vp.addEventListener('pointerdown', e => { select(null);
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]); vp.setPointerCapture(e.pointerId);
+  if (ptrs.size === 1) { pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; vp.classList.add('panning'); }
+  else if (ptrs.size === 2) { pan = null; const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+vp.addEventListener('pointermove', e => { if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinchD) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinchD); pinchD = d; }
+  else if (pan) { view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; applyView(); } });
+const ptrEnd = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = 0; if (!ptrs.size) { if (pan) save(); pan = null; vp.classList.remove('panning'); } };
+vp.addEventListener('pointerup', ptrEnd); vp.addEventListener('pointercancel', ptrEnd);
+addEventListener('wheel', e => { if (e.target.closest('#pal')) return; e.preventDefault();
+  if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01)); else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); save(); } }, { passive: false });
+
+/* palette: click to add at centre, or drag onto the canvas */
+const pal = document.getElementById('pal');
+const toWorld = (cx, cy) => [(cx - view.x) / view.z, (cy - view.y) / view.z];
+PAL.forEach((grp, gi) => {
+  if (gi) pal.append(h('hr'));
+  for (const t of grp) {
+    const d = D[t], b = h('button'); b.title = d.name.split(' — ')[0]; b.setAttribute('aria-label', b.title);
+    const cv = h('canvas'), dpr = devicePixelRatio || 1; cv.width = cv.height = 34 * dpr; b.append(cv); b.style.background = TH[d.th].bg;
+    const g = cv.getContext('2d'), sc = Math.min(34 / d.w, 34 / d.h) * dpr; g.translate((34 * dpr - d.w * sc) / 2, (34 * dpr - d.h * sc) / 2); g.scale(sc, sc);
+    d.draw(g, { type: t, v: defaults(t), on: [1, 1, 1, 1, 1, 1, 1, 1] }, d.w, d.h, 0);
+    b.addEventListener('pointerdown', e => {
+      e.preventDefault(); const st = [e.clientX, e.clientY];
+      const mv = ev => { if (Math.hypot(ev.clientX - st[0], ev.clientY - st[1]) > 6) b.style.opacity = .5; };
+      const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); b.style.opacity = '';
+        const far = Math.hypot(ev.clientX - st[0], ev.clientY - st[1]) > 6 && !ev.target.closest('#pal');
+        const [x, y] = far ? toWorld(ev.clientX - d.w / 2, ev.clientY - d.h / 2) : toWorld(innerWidth / 2 - d.w / 2 + (Math.random() - .5) * 60, innerHeight / 2 - d.h / 2 + (Math.random() - .5) * 60);
+        const m = addObj(t, x, y); m.el.style.zIndex = ++ztop; select(m); save(); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    });
+    pal.append(b);
+  }
+});
+
+/* draw loop */
+(function frame(now) {
+  for (const m of M.values()) { const d = D[m.type]; m.g.clearRect(0, 0, d.w, d.h); d.draw(m.g, m, d.w, d.h, now);
+    for (const id in m.optb || {}) { const cur = iv(m, id); if (m.optb[id]._c !== cur) { m.optb[id]._c = cur; m.optb[id].forEach((b, i) => b.classList.toggle('on', i === cur)); } }
+    for (const id in m.enc || {}) { const a = Math.round(-135 + 270 * nv(m, id)); if (m.enc[id]._a !== a) { m.enc[id]._a = a; m.enc[id].style.transform = `rotate(${a}deg)`; } } }
+  requestAnimationFrame(frame);
+})(0);
+
+/* persistence */
+const KEY = 'node-rack-v3'; let saveT;
+const serialize = () => ({ mods: [...M.values()].map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables, view: { ...view } });
+function save() { clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(serialize())), 250); }
+function load(data, fit) {
+  clearAll(); let max = 0;
+  for (const s of data.mods || []) { if (!D[s.type]) continue; addObj(s.type, s.x, s.y, s.v, s.id); max = Math.max(max, +String(s.id).slice(1) || 0); }
+  nid = max + 1;
+  cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0])); for (const c of cables) wire(c, true);
+  if (data.view && !fit) Object.assign(view, data.view);
+  applyView(); requestAnimationFrame(() => { if (fit) fitView(); drawCables(); }); save();
+}
+function fitView() {
+  if (!M.size) return; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const m of M.values()) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.el.offsetWidth); y1 = Math.max(y1, m.y + m.el.offsetHeight); }
+  const L = 140, T = 80, W = innerWidth - L - 30, H = innerHeight - T - 30;
+  view.z = clamp(Math.min(W / (x1 - x0), H / (y1 - y0)), 0.3, 1.4);
+  view.x = L + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = T + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
+  applyView(); save();
+}
+// example: melody voice on the left, drums on the right, both into the speakers
+function example() {
+  const sp = o => ({ ...o, x: Math.round(o.x * 1.5), y: Math.round(o.y * 1.8) });
+  load({ mods: [
+    { id: 'o1', type: 'clock', x: 250, y: 0, v: { bpm: 108 } },
+    { id: 'o2', type: 'steps', x: 0, y: 130, v: { s0: 0, s1: 12, s2: 7, s3: 3, s4: 10, s5: 7, s6: 15, s7: 5, on: [1, 1, 1, 0, 1, 1, 1, 1] } },
+    { id: 'o3', type: 'osc', x: 0, y: 290, v: { freq: 110, wave: 2 } },
+    { id: 'o4', type: 'env', x: 150, y: 290, v: { a: 0.004, d: 0.22, s: 0.15, r: 0.25 } },
+    { id: 'o5', type: 'lfo', x: 150, y: 400, v: { rate: 0.15, depth: 0.8 } },
+    { id: 'o6', type: 'filter', x: 0, y: 400, v: { cutoff: 700, res: 7 } },
+    { id: 'o7', type: 'amp', x: 0, y: 500, v: { level: 0 } },
+    { id: 'o8', type: 'crush', x: 0, y: 580, v: { amt: 0.15 } },
+    { id: 'o9', type: 'echo', x: 0, y: 670, v: { time: 0.42, fb: 0.45, mix: 0.3 } },
+    { id: 'o10', type: 'space', x: 150, y: 670, v: { size: 3, mix: 0.3 } },
+    { id: 'o11', type: 'beats', x: 330, y: 130 },
+    { id: 'o12', type: 'kick', x: 330, y: 290 }, { id: 'o13', type: 'snare', x: 440, y: 290 }, { id: 'o14', type: 'hat', x: 530, y: 290 },
+    { id: 'o15', type: 'dice', x: 620, y: 130 },
+    { id: 'o16', type: 'gain', x: 420, y: 420, v: { level: 0.5 } },
+    { id: 'o17', type: 'out', x: 300, y: 800, v: { vol: 0.5 } },
+  ].map(sp), cables: [
+    { f: ['o1', 'x2'], t: ['o2', 'clock'] }, { f: ['o1', 'x4'], t: ['o11', 'clock'] }, { f: ['o1', 'x1'], t: ['o15', 'hit'] },
+    { f: ['o2', 'pitch'], t: ['o3', 'notes'] }, { f: ['o2', 'gate'], t: ['o4', 'gate'] },
+    { f: ['o3', 'out'], t: ['o6', 'in'] }, { f: ['o5', 'out'], t: ['o6', 'k:cutoff'] }, { f: ['o6', 'out'], t: ['o7', 'in'] },
+    { f: ['o4', 'env'], t: ['o7', 'ctl'] }, { f: ['o7', 'out'], t: ['o8', 'in'] }, { f: ['o8', 'out'], t: ['o9', 'in'] },
+    { f: ['o9', 'out'], t: ['o10', 'in'] }, { f: ['o10', 'out'], t: ['o17', 'in'] },
+    { f: ['o11', 'r0'], t: ['o12', 'hit'] }, { f: ['o11', 'r1'], t: ['o13', 'hit'] }, { f: ['o11', 'r2'], t: ['o14', 'hit'] },
+    { f: ['o15', 'out'], t: ['o14', 'k:decay'] },
+    { f: ['o12', 'out'], t: ['o16', 'in'] }, { f: ['o13', 'out'], t: ['o16', 'in'] }, { f: ['o14', 'out'], t: ['o16', 'in'] },
+    { f: ['o16', 'out'], t: ['o17', 'in'] },
+  ] }, true);
+  // columns follow the signal: left to right
+  const COLS = [['o1', 'o15'], ['o2', 'o11'], ['o3', 'o4', 'o12', 'o13', 'o14'], ['o5', 'o6', 'o7', 'o16'], ['o8', 'o9', 'o10'], ['o17']];
+  let x = 0;
+  for (const col of COLS) { let y = 0, ww = 0;
+    for (const id of col) { const m = M.get(id); m.x = x; m.y = y; m.el.style.left = x + 'px'; m.el.style.top = y + 'px'; y += m.el.offsetHeight + 40; ww = Math.max(ww, m.el.offsetWidth); }
+    x += ww + 80; }
+  fitView();
+}
+
+/* chrome */
+document.getElementById('play').onclick = togglePlay;
+document.getElementById('bEx').onclick = example;
+document.getElementById('bFit').onclick = fitView;
+document.getElementById('bNew').onclick = () => { if (M.size && !confirm('Remove everything?')) return; clearAll(); save(); };
+document.getElementById('bExp').onclick = () => { const a = h('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }));
+  a.download = 'patch.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const fileIn = document.getElementById('file');
+document.getElementById('bImp').onclick = () => fileIn.click();
+fileIn.onchange = async () => { const f = fileIn.files[0]; if (!f) return; try { load(JSON.parse(await f.text()), true); } catch (e) { alert('Could not read this file'); } fileIn.value = ''; };
+addEventListener('resize', () => drawCables());
+
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.mods && s.mods.length) load(s); else example(); } catch (e) { example(); }
+</script>
+</body>
+</html>
