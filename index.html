@@ -42,6 +42,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .opts button{flex:1;min-width:30px;max-width:40px;height:24px;border-radius:12px;background:var(--mu);color:var(--fg);display:grid;place-items:center}
 .opts button:hover{outline:2px solid var(--fg);outline-offset:-2px}
 .opts button.on{background:#ff4f1f;color:#fff}
+.th-o .opts button.on,.th-o .act:hover{background:#000;color:#fff}
 .opts button.tx{font:700 10px/1 "Space Mono",monospace}
 .opts.ri .pl{margin-right:2px}
 .obj.synced .enc[data-p="rate"]{opacity:.3}
@@ -1084,6 +1085,8 @@ Object.entries({ clock: 'k', steps: 'k', beats: 'k', kick: 'o', snare: 'l', hat:
   dial: 'l', slider: 'g', dice: 'o', filter: 'l', amp: 'g', crush: 'l', echo: 'k', space: 'k', gain: 'g', out: 'k' }).forEach(([t, th]) => D[t].th = th);
 D.dial.enc = null; D.slider.enc = null;   // the face already is the control
 const th = m => TH[D[m.type].th];
+// drawing colours that work on any tile colour: ink = the tile's text colour, acc = orange (white on an orange tile)
+const ink = m => th(m).fg, acc = m => th(m).bg === O ? '#fff' : O;
 const pe = (m, id) => th(m).E[(D[m.type].enc || []).indexOf(id)] || th(m).fg;
 ROWC.splice(0, 3, O, WH, '#7a7a7f');
 D.beats.outs.forEach((o, r) => o.c = ROWC[r]);
@@ -1135,7 +1138,7 @@ Object.assign(D.snare, { w: 80, h: 70, draw(g, m, W, H) {
   const l = hit(m), cx = W / 2;
   g.fillStyle = '#000'; g.fillRect(cx - 26, 28, 52, 26); disc(g, cx - 26 + 13, 54, 0, '#000');
   g.beginPath(); g.ellipse(cx, 54, 26, 8, 0, 0, Math.PI); g.fill();
-  g.fillStyle = l > 0.05 ? O : '#000'; g.beginPath(); g.ellipse(cx, 28, 26, 8, 0, 0, 7); g.fill();
+  g.fillStyle = l > 0.05 ? acc(m) : '#000'; g.beginPath(); g.ellipse(cx, 28, 26, 8, 0, 0, 7); g.fill();
   if (l <= 0.05) { g.fillStyle = '#e8e8e6'; g.beginPath(); g.ellipse(cx, 28, 22, 5.5, 0, 0, 7); g.fill(); }
   g.strokeStyle = '#000'; g.lineWidth = 4; g.lineCap = 'round'; const up = (1 - l) * 6;
   g.beginPath(); g.moveTo(cx - 30, 6 - up); g.lineTo(cx - 4, 22); g.moveTo(cx + 30, 8 - up); g.lineTo(cx + 6, 21); g.stroke();
@@ -1150,16 +1153,16 @@ Object.assign(D.hat, { w: 80, h: 70, draw(g, m, W, H) {
 // tone: a thick wave with an orange dot riding it
 Object.assign(D.osc, { w: 132, h: 72, draw(g, m, W, H, now) {
   const sh = iv(m, 'wave'), fn = nv(m, 'freq'), p = ph(m, now, 0.25 + fn * 1.5), cyc = 1 + Math.round(fn * 3), cy = H / 2 - 5, A = H / 2 - 14;
-  g.strokeStyle = WH; g.lineWidth = 4.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
+  g.strokeStyle = ink(m); g.lineWidth = 4.5; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
   for (let i = 0; i <= 140; i++) { const x = i / 140; g.lineTo(8 + x * (W - 16), cy - waveY(sh, x * cyc + p) * A); }
   g.stroke();
-  disc(g, 8, cy - waveY(sh, p) * A, 7, O);
+  disc(g, 8, cy - waveY(sh, p) * A, 7, acc(m));
 } });
 
 // noise: halftone dots
 Object.assign(D.noise, { w: 80, h: 70, draw(g, m, W, H) {
   const lv = nv(m, 'level'), soft = iv(m, 'type');
-  for (let x = 6; x < W - 2; x += 7) for (let y = 6; y < H - 12; y += 7) { const r = Math.random() * 3.2 * lv; if (r > 0.4) disc(g, x, y, r, soft ? O : '#000'); }
+  for (let x = 6; x < W - 2; x += 7) for (let y = 6; y < H - 12; y += 7) { const r = Math.random() * 3.2 * lv; if (r > 0.4) disc(g, x, y, r, soft ? acc(m) : ink(m)); }
 } });
 
 // envelope: a filled hill with big handles
@@ -1176,7 +1179,7 @@ D.env.draw = function (g, m, W, H) {
 Object.assign(D.lfo, { w: 120, h: 76, draw(g, m, W, H, now) {
   const r = iv(m, 'rate'), dep = nv(m, 'depth'), sh = iv(m, 'shape'), p = ph(m, now, Math.min(r, 5)), cx = W / 2, cy = H / 2 - 4;
   const rx = 18 + dep * 34, ry = rx * 0.45, a = p * Math.PI * 2, mx = cx + Math.cos(a) * rx, my = cy + Math.sin(a) * ry, back = Math.sin(a) < 0;
-  const moon = () => { g.fillStyle = WH; g.beginPath();
+  const moon = () => { g.fillStyle = ink(m); g.beginPath();
     if (sh === 0) g.arc(mx, my, 6, 0, 7); else if (sh === 1) { g.moveTo(mx, my - 7); g.lineTo(mx + 7, my + 5); g.lineTo(mx - 7, my + 5); }
     else if (sh === 2) { g.moveTo(mx - 7, my + 6); g.lineTo(mx + 7, my - 6); g.lineTo(mx + 7, my + 6); } else if (sh === 3) g.rect(mx - 6, my - 6, 12, 12);
     else for (let k = 0; k < 4; k++) g.rect(mx - 7 + k * 4, my - 5 + ((k * 7) % 4) * 3, 3, 3); g.fill(); };
@@ -1239,7 +1242,7 @@ Object.assign(D.echo, { w: 132, h: 66, draw(g, m, W, H) {
   const gap = 10 + nv(m, 'time') * 30, fb = iv(m, 'fb'), mix = iv(m, 'mix'), cy = H / 2 - 3;
   let a = 1, x = 18; disc(g, x, cy, 14, O);
   for (let k = 0; k < 10 && a > 0.06; k++) { a *= fb; x += gap; if (x > W - 4) break;
-    g.globalAlpha = (0.3 + 0.7 * mix) * Math.max(0.2, a); disc(g, x, cy, 4 + 10 * a, WH); }
+    g.globalAlpha = (0.3 + 0.7 * mix) * Math.max(0.2, a); disc(g, x, cy, 4 + 10 * a, ink(m)); }
   g.globalAlpha = 1;
 } });
 
@@ -1255,7 +1258,7 @@ Object.assign(D.space, { w: 112, h: 76, draw(g, m, W, H) {
 // volume: black capsule with a white meter and an orange handle
 Object.assign(D.gain, { w: 30, h: 104, draw(g, m, W, H) {
   const n = nv(m, 'level'), lv = clamp(rms(m.A?.an) * 3), y = lerp(H - 10, 10, n);
-  rr(g, W / 2 - 9, 2, 18, H - 4, 9); g.fillStyle = '#000'; g.fill();
+  rr(g, W / 2 - 9, 2, 18, H - 4, 9); g.fillStyle = th(m).mu; g.fill();
   g.fillStyle = WH; g.fillRect(W / 2 - 2, lerp(H - 10, 10, lv), 4, (H - 20) * lv);
   g.fillStyle = O; g.fillRect(W / 2 - 9, y - 3, 18, 6);
 } });
@@ -1359,9 +1362,9 @@ Object.assign(D.hat, { draw(g, m, W, H, now) {
   g.beginPath(); g.moveTo(cx, H - 14); g.lineTo(cx - 14, H - 4); g.lineTo(cx + 14, H - 4); g.closePath(); g.fill();
   g.beginPath(); g.ellipse(cx, y + gap, 28, 4, 0, 0, 7); g.fill();
   g.save(); g.translate(cx, y); g.rotate(Math.sin(dt / 25) * 0.14 * e);
-  g.beginPath(); g.ellipse(0, -e * 4, 28, 4, 0, 0, 7); g.fillStyle = e > 0.08 ? O : '#000'; g.fill();
-  disc(g, 0, -e * 4 - 4, 4, e > 0.08 ? O : '#000'); g.restore();
-  if (e > 0.08) { g.strokeStyle = `rgba(255,79,31,${e})`; g.lineWidth = 2.5; g.lineCap = 'round';
+  g.beginPath(); g.ellipse(0, -e * 4, 28, 4, 0, 0, 7); g.fillStyle = e > 0.08 ? acc(m) : '#000'; g.fill();
+  disc(g, 0, -e * 4 - 4, 4, e > 0.08 ? acc(m) : '#000'); g.restore();
+  if (e > 0.08) { g.strokeStyle = th(m).bg === O ? `rgba(255,255,255,${e})` : `rgba(255,79,31,${e})`; g.lineWidth = 2.5; g.lineCap = 'round';
     for (const [dx, dy] of [[-36, -6], [36, -6], [-31, -15], [31, -15]]) { g.beginPath(); g.moveTo(cx + dx * 0.9, y + dy * 0.6); g.lineTo(cx + dx * 1.1, y + dy * 1.2); g.stroke(); } }
 } });
 /* ---------------- state ---------------- */
@@ -1483,9 +1486,9 @@ D.xfade = { name: 'Switch — slide between A and B: left is only A, right is on
     k.connect(gb.gain); k.connect(inv); inv.connect(ga.gain); ga.connect(sum); gb.connect(sum);
     return { nodes: [k, inv, ga, gb, sum], ins: { a: [ga, 0], b: [gb, 0] }, outs: { out: [sum] }, params: { pos: k.offset } }; },
   draw(g, m, W, H) { const n = nv(m, 'pos'), x0 = 16, x1 = W - 16, x = x0 + (x1 - x0) * n, y = H / 2;
-    g.fillStyle = '#8d8d92'; g.fillRect(x0, y - 2, x1 - x0, 4);
-    g.fillStyle = '#000'; g.fillRect(x0, y - 2, x - x0, 4);
-    num(g, 'A', 5, y + 1, n < 0.5 ? '#000' : '#6a6a6e', 11, 'center'); num(g, 'B', W - 5, y + 1, n > 0.5 ? '#000' : '#6a6a6e', 11, 'center');
+    g.fillStyle = th(m).mu; g.fillRect(x0, y - 2, x1 - x0, 4);
+    g.fillStyle = ink(m); g.fillRect(x0, y - 2, x - x0, 4);
+    num(g, 'A', 5, y + 1, n < 0.5 ? ink(m) : '#6a6a6e', 11, 'center'); num(g, 'B', W - 5, y + 1, n > 0.5 ? ink(m) : '#6a6a6e', 11, 'center');
     disc(g, x, y, 9, O); g.fillStyle = '#fff'; g.fillRect(x - 1, y - 5, 2, 10); },
   press: (m, x, y, W) => { const f = xx => setN(m, 'pos', clamp((xx - 16) / (W - 32))); f(x); return { move: (dx, dy, xx) => f(xx), abs: 1 }; } };
 // speakers: one click puts a mixer in front and moves every cable from "in" onto its channels
@@ -1521,7 +1524,7 @@ D.drive = { name: 'Drive — warm it up or smash it · drag ↔ drive, ↕ tone'
     g.fillStyle = '#000'; g.beginPath(); g.moveTo(0, cy);
     for (let i = 0; i <= 80; i++) { const x = i / 40 - 1; g.lineTo(i / 80 * W, cy - y(x) * A); }
     g.lineTo(W, cy); g.closePath(); g.fill();
-    disc(g, W / 2 + kx * W / 2, cy - y(kx) * A, 5, '#fff');
+    disc(g, W / 2 + kx * W / 2, cy - y(kx) * A, 5, acc(m));
     g.fillStyle = '#000'; g.fillRect(3, H - 2, (W - 6) * t, 2); },
   press: m => ({ move: (dx, dy) => { nudge(m, 'drive', dx / 200); nudge(m, 'tone', -dy / 150); } }) };
 
@@ -1573,7 +1576,7 @@ D.flanger = { name: 'Flanger — a jet-plane sweep · drag ↔ speed, ↕ metal'
       params: { rate: w.o.frequency, depth: w.d.gain, feed: fb.gain } }; },
   draw(g, m, W, H, now) { const p = ph(m, now, iv(m, 'rate')) * Math.PI * 2, d = nv(m, 'depth'), fb = nv(m, 'feed'), cy = H / 2;
     const teeth = 3 + (0.5 + 0.5 * Math.sin(p)) * 6 * (0.2 + d);
-    g.strokeStyle = WH; g.lineWidth = 2; g.beginPath();
+    g.strokeStyle = ink(m); g.lineWidth = 2; g.beginPath();
     for (let i = 0; i <= 120; i++) { const x = i / 120, y = Math.abs(Math.cos(x * Math.PI * teeth)) ** (0.4 + fb * 2);
       g.lineTo(x * W, cy + (H / 2 - 5) - y * (H - 10)); }
     g.stroke(); disc(g, W * (0.5 + 0.4 * Math.sin(p) * d), 6, 4, O); },
@@ -1595,7 +1598,7 @@ D.ring = { name: 'Ring — metallic, bell-like, robotic · drag ↔ pitch, ↕ w
 // signal flows left -> right: inputs in a column on the left, outputs on the right, a parameter's input just left of its knob
 function renderObj(m) {
   const d = D[m.type], el = h('div', 'obj'); el.dataset.mid = m.id; m.el = el; el.title = d.name;
-  const T = TH[d.th]; el.style.background = T.bg; el.style.setProperty('--mu', T.mu); el.style.setProperty('--fg', T.fg);
+  const T = TH[d.th]; el.classList.add('th-' + d.th); el.style.background = T.bg; el.style.setProperty('--mu', T.mu); el.style.setProperty('--fg', T.fg);
   el.append(h('div', 'nm', d.name.split(' — ')[0].toLowerCase()));
   const bd = h('div', 'bd'), mid = h('div', 'mid'); el.append(bd);
   const ins = inlets(m.type), place = new Set([...(d.enc || []), ...Object.keys(d.opts || {})]);
@@ -1873,9 +1876,12 @@ D.grains = { name: 'Grains — chops the sound into tiny pieces and sprays them 
     for (let k = 0; k < n; k++) { let r = Math.sin((k + 1) * 12.9898 + Math.floor(t + k / n) * 78.233) * 43758.5453; r -= Math.floor(r);
       let q = Math.sin((k + 1) * 4.1414 + Math.floor(t + k / n) * 9.17) * 9631.77; q -= Math.floor(q);
       const life = (t + k / n) % 1, e = Math.sin(Math.PI * life), x = W / 2 + (r * 2 - 1) * (10 + sp * (W / 2 - 18)), y = H / 2 - (pt / 24) * (H / 2 - 8) + (q * 2 - 1) * (H / 2 - 8) * 0.55;
-      g.globalAlpha = e * (0.4 + 0.6 * Math.max(lv, 0.3)); disc(g, x, y, 2 + sz * 9 * e, frz ? O : (k % 4 ? WH : O)); }
+      g.globalAlpha = e * (0.4 + 0.6 * Math.max(lv, 0.3)); disc(g, x, y, 2 + sz * 9 * e, frz ? O : (k % 4 ? ink(m) : O)); }
     g.globalAlpha = 1; },
   press: m => ({ move: (dx, dy) => { nudge(m, 'size', dx / 200); nudge(m, 'dens', -dy / 150); } }) };
+// tile colour = its group in the palette: time black, sound orange, control grey, shape & effects light, mix & out black with orange knobs
+TH.m = { bg: '#000', fg: WH, mu: '#2a2a2c', E: [O, '#ff9a73', '#ffc7b0', '#c43a12', '#ffe0d4'] };
+{ const G = { time: 'k', sound: 'o', control: 'g', shape: 'l', effects: 'l', 'mix & out': 'm' }; for (const [g, list] of PAL) for (const t of list) D[t].th = G[g]; }
 PAL.forEach(([title, grp]) => {
   pal.append(h('div', 'pg', title));
   for (const t of grp) {
