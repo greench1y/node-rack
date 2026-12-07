@@ -112,6 +112,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #val{position:fixed;z-index:20;padding:5px 9px;border-radius:10px;background:#ff4f1f;color:#fff;font:700 12px/1.2 "Space Mono",ui-monospace,monospace;
   pointer-events:none;display:none;font-variant-numeric:tabular-nums}
 #file{display:none}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:12;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 18px;border-radius:24px;
+  background:#2a2f36;color:#ededeb;font:400 12px/1 "Space Mono",monospace}
+#toast[hidden]{display:none}
+#toast button{height:30px;padding:0 14px;border-radius:15px;background:#ff4f1f;color:#fff;font:700 12px/30px "Space Mono",monospace}
+.tidying .obj{transition:left .3s ease,top .3s ease}
+@media (prefers-reduced-motion:reduce){.tidying .obj{transition:none}}
 </style>
 </head>
 <body>
@@ -121,12 +127,14 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <button id="play" class="idle" title="Sound on / off (Space)"><svg viewBox="0 0 20 20"><path id="pi" d="M5 3l12 7-12 7z"/></svg></button>
   <button id="bEx" title="Presets" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
   <button id="bFit" title="Show everything"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+  <button id="bTidy" title="Tidy up — line the tiles up along the signal, left to right"><svg viewBox="0 0 20 20"><path d="M3 3.5h5v5H3zM12 3.5h5v5h-5zM3 11.5h5v5H3zM12 11.5h5v5h-5z"/></svg></button>
   <button id="bNew" title="Clear"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg></button>
   <button id="bExp" title="Save to file"><svg viewBox="0 0 20 20"><path d="M10 3v10M6 9l4 4 4-4M4 17h12"/></svg></button>
   <button id="bImp" title="Open file"><svg viewBox="0 0 20 20"><path d="M10 13V3M6 7l4-4 4 4M4 17h12"/></svg></button>
 </div>
 <div id="pmenu" role="menu" aria-label="Presets" hidden></div>
 <div id="val"></div>
+<div id="toast" role="status" hidden><span></span><button type="button">undo</button></div>
 <input type="file" id="file" accept=".json,application/json">
 <script>
 const WORKLET = '(' + (function () {
@@ -766,8 +774,8 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
 const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'noise', 'kick', 'snare', 'hat']],
-  ['control', ['env', 'lfo', 'dice', 'dial', 'slider']], ['shape', ['filter', 'amp', 'crush']],
-  ['effects', ['echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
+  ['control', ['env', 'lfo', 'dice', 'dial', 'slider']], ['shape', ['filter', 'amp']],
+  ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
 D.clock.enc = ['bpm'];
 D.osc.enc = ['freq', 'wave'];
@@ -1454,6 +1462,100 @@ D.out.actions = [{ label: '+ mixer', title: 'Put a mixer in front: each sound pl
   into.slice(0, D.mixer.strips).forEach((c, i) => { removeCable(c); addCable(c.f, [mx.id, 'in' + (i + 1)]); });
   addCable([mx.id, 'out'], [sp.id, 'in']); select(mx); drawCables(); save(); } }];
 D.xfade.enc = null; LBL.pos = 'slide'; INL.a = 'A'; INL.b = 'B'; OUTL.out ||= 'out';
+
+/* ---------------- more effects: drive, chorus, phaser, flanger, ring ---------------- */
+Object.assign(LBL, { tone: 'tone', feed: 'metal', ring: 'pitch' });
+const tanhCurve = (() => { const n = 2048, a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = Math.tanh((i / (n - 1) * 2 - 1) * 3) / Math.tanh(3); return a; })();
+// a sine LFO whose speed is a param, scaled by an "amount" gain (both take cables)
+function wob(c, rate, depth, scale) { const o = c.createOscillator(), d = c.createGain(), s = c.createGain();
+  o.frequency.value = rate; d.gain.value = depth; s.gain.value = scale; o.connect(d); d.connect(s); o.start();
+  return { o, d, s, nodes: [o, d, s] }; }
+const rate = (v = 0.5) => ({ min: 0.03, max: 8, v, exp: 1, u: 'Hz' });
+
+D.drive = { name: 'Drive — warm it up or smash it · drag ↔ drive, ↕ tone', w: 110, h: 64, th: 'o', cls: 'xy',
+  params: { drive: { min: 1, max: 60, v: 4, exp: 1 }, tone: { min: 400, max: 14000, v: 5000, exp: 1, u: 'Hz' } }, pin: ['drive', 'tone'], enc: ['drive', 'tone'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c) { const pre = c.createGain(), ws = c.createWaveShaper(), lp = c.createBiquadFilter(), out = c.createGain();
+    ws.curve = tanhCurve; ws.oversample = '4x'; lp.type = 'lowpass'; lp.Q.value = 0.5; out.gain.value = 0.6;
+    pre.connect(ws); ws.connect(lp); lp.connect(out);
+    return { nodes: [pre, ws, lp, out], ins: { in: [pre, 0] }, outs: { out: [out] }, params: { drive: pre.gain, tone: lp.frequency } }; },
+  // the transfer curve: flat line = clean, square-ish = smashed; the dot rides the knee
+  draw(g, m, W, H) { const d = iv(m, 'drive'), t = nv(m, 'tone'), cy = H / 2, A = H / 2 - 6,
+      y = x => Math.tanh(3 * clamp(d * x * 0.33, -1, 1)) / Math.tanh(3), kx = clamp(1.5 / d, 0.03, 1);
+    g.fillStyle = '#000'; g.beginPath(); g.moveTo(0, cy);
+    for (let i = 0; i <= 80; i++) { const x = i / 40 - 1; g.lineTo(i / 80 * W, cy - y(x) * A); }
+    g.lineTo(W, cy); g.closePath(); g.fill();
+    disc(g, W / 2 + kx * W / 2, cy - y(kx) * A, 5, '#fff');
+    g.fillStyle = '#000'; g.fillRect(3, H - 2, (W - 6) * t, 2); },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'drive', dx / 200); nudge(m, 'tone', -dy / 150); } }) };
+
+D.chorus = { name: 'Chorus — one voice becomes a wide choir · drag ↔ speed, ↕ amount', w: 110, h: 60, th: 'l', cls: 'xy',
+  params: { rate: rate(0.6), depth: { min: 0, max: 1, v: 0.5, ...pct }, mix: { min: 0, max: 1, v: 0.5, ...pct } }, pin: ['rate', 'depth', 'mix'], enc: ['rate', 'depth', 'mix'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  // two short delays wobbling in opposite directions, panned left and right
+  build(c) { const inp = c.createGain(), dl = c.createDelay(0.1), dr = c.createDelay(0.1), pl = c.createStereoPanner(), pr = c.createStereoPanner(),
+      inv = c.createGain(), wet = c.createGain(), dry = c.createGain(), out = c.createGain(), w = wob(c, 0.6, 0.5, 0.006);
+    dl.delayTime.value = 0.02; dr.delayTime.value = 0.027; pl.pan.value = -0.9; pr.pan.value = 0.9; inv.gain.value = -1;
+    w.s.connect(dl.delayTime); w.s.connect(inv); inv.connect(dr.delayTime);
+    inp.connect(dry); inp.connect(dl); inp.connect(dr); dl.connect(pl); dr.connect(pr); pl.connect(wet); pr.connect(wet); dry.connect(out); wet.connect(out);
+    const mx = xfade(c, wet, dry);
+    return { nodes: [inp, dl, dr, pl, pr, inv, wet, dry, out, ...w.nodes, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] },
+      params: { rate: w.o.frequency, depth: w.d.gain, mix: mx.param } }; },
+  draw(g, m, W, H, now) { const p = ph(m, now, iv(m, 'rate')) * Math.PI * 2, d = nv(m, 'depth'), mix = nv(m, 'mix'), cy = H / 2;
+    for (let k = 0; k < 3; k++) { const x = W / 2 + (k - 1) * 22 * (0.3 + d) + Math.sin(p + k * 2.1) * 8 * d;
+      g.globalAlpha = k === 1 ? 1 : 0.35 + 0.65 * mix; disc(g, x, cy, 17, k === 1 ? '#000' : O); }
+    g.globalAlpha = 1; },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'rate', dx / 200); nudge(m, 'depth', -dy / 150); } }) };
+
+D.phaser = { name: 'Phaser — a swirling, sweeping whoosh · drag ↔ speed, ↕ amount', w: 120, h: 60, th: 'g', cls: 'xy',
+  params: { rate: rate(0.3), depth: { min: 0, max: 1, v: 0.7, ...pct }, mix: { min: 0, max: 1, v: 0.5, ...pct } }, pin: ['rate', 'depth', 'mix'], enc: ['rate', 'depth', 'mix'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  // six all-pass stages swept together; mixed with the dry sound they cut moving notches
+  build(c) { const inp = c.createGain(), wet = c.createGain(), dry = c.createGain(), out = c.createGain(), w = wob(c, 0.3, 0.7, 900), ap = [];
+    let prev = inp; for (let k = 0; k < 6; k++) { const f = c.createBiquadFilter(); f.type = 'allpass'; f.frequency.value = 1000; f.Q.value = 0.7;
+      w.s.connect(f.frequency); prev.connect(f); prev = f; ap.push(f); }
+    prev.connect(wet); inp.connect(dry); wet.connect(out); dry.connect(out);
+    const mx = xfade(c, wet, dry);
+    return { nodes: [inp, wet, dry, out, ...ap, ...w.nodes, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] },
+      params: { rate: w.o.frequency, depth: w.d.gain, mix: mx.param } }; },
+  draw(g, m, W, H, now) { const p = ph(m, now, iv(m, 'rate')) * Math.PI * 2, d = nv(m, 'depth'), mix = nv(m, 'mix'), base = H - 4;
+    g.fillStyle = '#000';
+    for (let i = 0; i < 24; i++) { const x = (i + 0.5) / 24, c = 0.5 + 0.35 * d * Math.sin(p);
+      const notch = Math.min(...[0.6, 1, 1.4].map(s => Math.abs(x - c * s))), hh = (H - 8) * (1 - mix * 0.85 * Math.exp(-notch * notch * 300));
+      g.fillRect(i * W / 24 + 1, base - hh, W / 24 - 2, hh); }
+    disc(g, W * (0.5 + 0.35 * d * Math.sin(p)), 8, 4, O); },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'rate', dx / 200); nudge(m, 'depth', -dy / 150); } }) };
+
+D.flanger = { name: 'Flanger — a jet-plane sweep · drag ↔ speed, ↕ metal', w: 120, h: 60, th: 'k', cls: 'xy',
+  params: { rate: rate(0.15), depth: { min: 0, max: 1, v: 0.6, ...pct }, feed: { min: 0, max: 0.9, v: 0.6, ...pct } }, pin: ['rate', 'depth', 'feed'], enc: ['rate', 'depth', 'feed'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  // a very short delay that sweeps 0.5–6 ms and feeds back into itself, mixed half and half
+  build(c) { const inp = c.createGain(), dl = c.createDelay(0.05), fb = c.createGain(), wet = c.createGain(), out = c.createGain(), w = wob(c, 0.15, 0.6, 0.0025);
+    dl.delayTime.value = 0.003; wet.gain.value = 0.5; inp.gain.value = 1; w.s.connect(dl.delayTime);
+    inp.connect(out); inp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); wet.connect(out); out.gain.value = 0.7;
+    return { nodes: [inp, dl, fb, wet, out, ...w.nodes], ins: { in: [inp, 0] }, outs: { out: [out] },
+      params: { rate: w.o.frequency, depth: w.d.gain, feed: fb.gain } }; },
+  draw(g, m, W, H, now) { const p = ph(m, now, iv(m, 'rate')) * Math.PI * 2, d = nv(m, 'depth'), fb = nv(m, 'feed'), cy = H / 2;
+    const teeth = 3 + (0.5 + 0.5 * Math.sin(p)) * 6 * (0.2 + d);
+    g.strokeStyle = WH; g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i <= 120; i++) { const x = i / 120, y = Math.abs(Math.cos(x * Math.PI * teeth)) ** (0.4 + fb * 2);
+      g.lineTo(x * W, cy + (H / 2 - 5) - y * (H - 10)); }
+    g.stroke(); disc(g, W * (0.5 + 0.4 * Math.sin(p) * d), 6, 4, O); },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'rate', dx / 200); nudge(m, 'feed', -dy / 150); } }) };
+
+D.ring = { name: 'Ring — metallic, bell-like, robotic · drag ↔ pitch, ↕ wet', w: 90, h: 60, th: 'l', cls: 'xy',
+  params: { ring: { min: 20, max: 3000, v: 220, exp: 1, u: 'Hz' }, mix: { min: 0, max: 1, v: 0.7, ...pct } }, pin: ['ring', 'mix'], enc: ['ring', 'mix'],
+  ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
+  // the input times a sine: every note splits into two new, out-of-tune ones
+  build(c) { const inp = c.createGain(), vca = c.createGain(), o = c.createOscillator(), wet = c.createGain(), dry = c.createGain(), out = c.createGain();
+    vca.gain.value = 0; o.connect(vca.gain); o.start(); inp.connect(vca); vca.connect(wet); inp.connect(dry); wet.connect(out); dry.connect(out);
+    const mx = xfade(c, wet, dry);
+    return { nodes: [inp, vca, o, wet, dry, out, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] }, params: { ring: o.frequency, mix: mx.param } }; },
+  draw(g, m, W, H, now) { const f = nv(m, 'ring'), p = ph(m, now, 0.2 + f * 2) * Math.PI * 2, cy = H / 2, r = H / 2 - 6;
+    g.lineWidth = 5; g.strokeStyle = '#000'; g.beginPath(); g.arc(W / 2 - 11, cy, r, 0, 7); g.stroke();
+    g.globalAlpha = 0.4 + 0.6 * nv(m, 'mix'); g.strokeStyle = O; g.beginPath(); g.arc(W / 2 + 11, cy, r, 0, 7); g.stroke(); g.globalAlpha = 1;
+    disc(g, W / 2 + 11 + Math.cos(p) * r, cy + Math.sin(p) * r, 4, '#000'); },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'ring', dx / 200); nudge(m, 'mix', -dy / 150); } }) };
 // signal flows left -> right: inputs in a column on the left, outputs on the right, a parameter's input just left of its knob
 function renderObj(m) {
   const d = D[m.type], el = h('div', 'obj'); el.dataset.mid = m.id; m.el = el; el.title = d.name;
@@ -1732,7 +1834,7 @@ function fitView() {
   for (const m of M.values()) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.el.offsetWidth); y1 = Math.max(y1, m.y + m.el.offsetHeight); }
   const L = 180, T = 80, W = innerWidth - L - 30, H = innerHeight - T - 30;
   view.z = clamp(Math.min(W / (x1 - x0), H / (y1 - y0)), 0.3, 1.4);
-  view.x = L + (W - (x1 - x0) * view.z) / 2 - x0 * view.z; view.y = T + (H - (y1 - y0) * view.z) / 2 - y0 * view.z;
+  view.x = L + Math.max(0, (W - (x1 - x0) * view.z) / 2) - x0 * view.z; view.y = T + Math.max(0, (H - (y1 - y0) * view.z) / 2) - y0 * view.z;
   applyView(); save();
 }
 /* ---------------- presets: whole patches, laid out in columns that follow the signal ---------------- */
@@ -1873,6 +1975,65 @@ addEventListener('pointerdown', e => { if (!pmenu.hidden && !e.target.closest('#
 addEventListener('keydown', e => { if (e.key === 'Escape' && !pmenu.hidden) { closePresets(); bEx.focus(); } });
 pmenu.addEventListener('pointerdown', e => e.stopPropagation());
 
+
+/* ---------------- tidy up: columns that follow the signal, left to right ---------------- */
+const toast = document.getElementById('toast'); let undoPos = null, toastT;
+function showToast(text, undo) { toast.querySelector('span').textContent = text; toast.hidden = false; undoPos = undo;
+  clearTimeout(toastT); toastT = setTimeout(hideToast, 10000); }
+function hideToast() { toast.hidden = true; undoPos = null; }
+// tiles glide to their new places; cables follow every frame; the view fits once the last tile has landed
+function moveAll(pos) {
+  world.classList.add('tidying');
+  for (const [id, [x, y]] of pos) { const m = M.get(id); if (!m) continue; m.x = x; m.y = y; m.el.style.left = x + 'px'; m.el.style.top = y + 'px'; }
+  let live = true, t; const end = () => { if (!live) return; live = false; clearTimeout(t); world.removeEventListener('transitionend', onEnd);
+    world.classList.remove('tidying'); fitView(); save(); drawCables(); setTimeout(drawCables, 60); };
+  const onEnd = () => { clearTimeout(t); t = setTimeout(end, 80); };
+  world.addEventListener('transitionend', onEnd); t = setTimeout(end, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1500);
+  (function f() { if (!live) return; drawCables(); requestAnimationFrame(f); })(); }
+function tidy() {
+  if (!M.size) return;
+  const ids = [...M.keys()], succ = new Map(ids.map(i => [i, new Set()])), pred = new Map(ids.map(i => [i, new Set()]));
+  for (const c of cables) if (c.f[0] !== c.t[0] && M.has(c.f[0]) && M.has(c.t[0])) succ.get(c.f[0]).add(c.t[0]);
+  // drop feedback loops so every cable points to the right
+  const st = new Map(), keep = new Map(ids.map(i => [i, new Set()]));
+  const dfs = u => { st.set(u, 1); for (const v of succ.get(u)) { if (st.get(v) === 1) continue; keep.get(u).add(v); if (!st.get(v)) dfs(v); } st.set(u, 2); };
+  const order0 = [...ids].sort((a, b) => M.get(a).x - M.get(b).x || M.get(a).y - M.get(b).y);
+  for (const i of order0) if (!st.get(i)) dfs(i);
+  for (const [u, vs] of keep) for (const v of vs) pred.get(v).add(u);
+  const indeg = new Map(ids.map(i => [i, pred.get(i).size])), topo = [], q = order0.filter(i => !indeg.get(i));
+  while (q.length) { const u = q.shift(); topo.push(u); for (const v of keep.get(u)) { indeg.set(v, indeg.get(v) - 1); if (!indeg.get(v)) q.push(v); } }
+  const L = new Map(ids.map(i => [i, 0]));
+  for (const u of topo) for (const v of keep.get(u)) L.set(v, Math.max(L.get(v), L.get(u) + 1));
+  // controls (tempo, wobble, dice…) sit right before the first thing they drive
+  for (const u of [...topo].reverse()) if (keep.get(u).size) L.set(u, Math.min(...[...keep.get(u)].map(v => L.get(v))) - 1);
+  const lone = ids.filter(i => !succ.get(i).size && !pred.get(i).size && M.get(i).type !== 'out');
+  const linked = ids.filter(i => !lone.includes(i)), outs = linked.filter(i => M.get(i).type === 'out');
+  const last = Math.max(0, ...linked.filter(i => M.get(i).type !== 'out').map(i => L.get(i)));
+  for (const i of outs) L.set(i, last + 1);
+  const n = Math.max(0, ...linked.map(i => L.get(i))) + 1, cols = [...Array(n)].map(() => []);
+  for (const i of linked) cols[L.get(i)].push(i);
+  // order inside each column: by the average position of what it is connected to (a few sweeps)
+  for (const c of cols) c.sort((a, b) => M.get(a).y - M.get(b).y);
+  const idx = new Map(); const reindex = () => cols.forEach(c => c.forEach((id, k) => idx.set(id, k / Math.max(1, c.length - 1))));
+  for (let s = 0; s < 6; s++) { reindex();
+    const fwd = s % 2 === 0, list = fwd ? cols : [...cols].reverse();
+    for (const c of list) { const bc = new Map(c.map(id => { const nb = [...(fwd ? pred : keep).get(id)];
+        return [id, nb.length ? nb.reduce((a, v) => a + idx.get(v), 0) / nb.length : idx.get(id)]; }));
+      c.sort((a, b) => bc.get(a) - bc.get(b)); c.forEach((id, k) => idx.set(id, k / Math.max(1, c.length - 1))); } }
+  const GX = 80, GY = 40, hgt = id => M.get(id).el.offsetHeight, wid = id => M.get(id).el.offsetWidth;
+  const colH = cols.map(c => c.reduce((a, id) => a + hgt(id), 0) + GY * Math.max(0, c.length - 1)), maxH = Math.max(0, ...colH);
+  let x0 = 1e9, y0 = 1e9; for (const m of M.values()) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); }
+  const pos = new Map(); let x = x0;
+  cols.forEach((c, k) => { let y = y0 + (maxH - colH[k]) / 2; for (const id of c) { pos.set(id, [Math.round(x), Math.round(y)]); y += hgt(id) + GY; }
+    if (c.length) x += Math.max(...c.map(wid)) + GX; });
+  // tiles with no cables: a row underneath
+  let lx = x0, ly = y0 + maxH + GY * 2; for (const id of lone) { pos.set(id, [lx, ly]); lx += wid(id) + GY; }
+  const before = new Map([...M.values()].map(m => [m.id, [m.x, m.y]]));
+  moveAll(pos); showToast('Tidied up', before);
+}
+document.getElementById('bTidy').onclick = tidy;
+toast.querySelector('button').onclick = () => { if (undoPos) moveAll(undoPos); hideToast(); };
+world.addEventListener('pointerdown', () => { if (!toast.hidden) hideToast(); });
 /* chrome */
 document.getElementById('play').onclick = togglePlay;
 document.getElementById('bFit').onclick = fitView;
