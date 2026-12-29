@@ -115,6 +115,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #tb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #tb #play{background:#ff4f1f;color:#fff}
 #pmenu{position:fixed;right:14px;top:76px;z-index:11;width:280px;padding:8px;border-radius:24px;background:#2a2f36;display:flex;flex-direction:column;gap:6px}
+#pmenu{max-height:calc(100vh - 90px);overflow-y:auto}#pmenu button{flex:none}
 #pmenu[hidden]{display:none}
 #pmenu button{text-align:left;padding:10px 14px;border-radius:16px;background:#000;color:#ededeb;font:400 11px/1.35 "Space Mono",monospace}
 #pmenu button b{display:block;font-size:14px;font-weight:700;margin-bottom:2px}
@@ -2088,7 +2089,7 @@ vp.addEventListener('pointermove', e => { if (marq) return marqMove(e.clientX, e
   else if (pan) { view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; applyView(); } });
 const ptrEnd = e => { if (marq) { marq = null; marqEl.hidden = true; return; } ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = 0; if (!ptrs.size) { if (pan) save(); pan = null; vp.classList.remove('panning'); } };
 vp.addEventListener('pointerup', ptrEnd); vp.addEventListener('pointercancel', ptrEnd);
-addEventListener('wheel', e => { if (e.target.closest('#pal,#takes')) return; e.preventDefault();
+addEventListener('wheel', e => { if (e.target.closest('#pal,#takes,#pmenu')) return; e.preventDefault();
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01)); else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); save(); } }, { passive: false });
 
 /* palette: click to add at centre, or drag onto the canvas */
@@ -2159,7 +2160,8 @@ D.looper = { name: 'Looper — record a piece and it plays round and round · dr
   build(c, m) { const w = new AudioWorkletNode(c, 'nr-loop', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
     const pr = P(w, ['speed', 'start', 'mix', 'dir']); w.port.onmessage = e => loopMsg(m, e.data); m.syncL = null; m.lp = null;
     const A = { nodes: [w], w, ins: { in: [w, 0], clock: [w, 1], rec: [w, 2] }, outs: { out: [w] }, params: { speed: pr.speed, start: pr.start, mix: pr.mix }, set: { dir: i => pr.dir.value = i, bars() {} } };
-    queueMicrotask(() => { if (m.A !== A) return; syncLoop(m); loopLoad(m); }); return A; },
+    queueMicrotask(() => { if (m.A !== A) return; syncLoop(m); loopLoad(m);
+      if (m.v.arm) { m.v.arm = 0; if (!loopOf(m)) w.port.postMessage({ press: 1 }); } }); return A; },   // a preset's looper records once by itself
   // picking a length with no beat plugged in runs the cable from the tempo tile (once per bar)
   pick(m, id, i) { setVal(m, id, i); if (id !== 'bars' || cables.some(c => c.t[0] === m.id && c.t[1] === 'clock')) return;
     const ck = [...M.values()].find(x => x.type === 'clock'); if (ck) addCable([ck.id, 'd4'], [m.id, 'clock']); },
@@ -2239,8 +2241,8 @@ function showTakes() { closePresets(); closeTakes(); takesEl.innerHTML = ''; tak
     const del = h('button', 'x', '<svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg>'); del.title = 'Delete this recording'; del.setAttribute('aria-label', del.title); th.append(del); k.append(th);
     del.onclick = () => { const i = TAKES.indexOf(T); TAKES.splice(i, 1); TAKES.length ? showTakes() : closeTakes(); showToast('Recording deleted', () => { TAKES.splice(i, 0, T); showTakes(); }); };
     k.append(row('↓ everything together', mb(T.mix), 'main', () => { download(T.mix, T.name + '.wav'); T.saved = true; }));
-    if (T.tracks.length) { k.append(h('p', '', 'separate tracks')); const sum = T.tracks.reduce((a, t) => a + t.blob.size, 0);
-      if (sum < 4e9) k.append(row(`↓ all ${T.tracks.length} in one ZIP`, mb({ size: sum }), '', async (e, r) => { e.disabled = true; try { const z = await zip(T.tracks.map(t => [`${T.name}/${t.file}`, t.blob]), f => r.textContent = `packing ${Math.round(f * 100)}%`); download(z, T.name + ' tracks.zip'); T.saved = true; } catch (q) { showToast('Could not pack the tracks. Download them one by one'); } e.disabled = false; r.textContent = mb({ size: sum }); }));
+    if (T.tracks.length) { k.append(h('p', '', 'separate tracks')); const sum = T.mix.size + T.tracks.reduce((a, t) => a + t.blob.size, 0);
+      if (sum < 4e9) k.append(row(`↓ all ${T.tracks.length} + the mix in one ZIP`, mb({ size: sum }), '', async (e, r) => { e.disabled = true; try { const z = await zip([[`${T.name}/00 mix.wav`, T.mix], ...T.tracks.map(t => [`${T.name}/${t.file}`, t.blob])], f => r.textContent = `packing ${Math.round(f * 100)}%`); download(z, T.name + ' tracks.zip'); T.saved = true; } catch (q) { showToast('Could not pack the tracks. Download them one by one'); } e.disabled = false; r.textContent = mb({ size: sum }); }));
       for (const t of T.tracks) k.append(row('↓ ' + t.nm, mb(t.blob), '', () => { download(t.blob, `${T.name} ${t.file}`); T.saved = true; }));
       if (T.after.length) { const n = h('p'); n.textContent = `Tracks are taken before the shared ${T.after.join(', ')}.`; k.append(n); } }
     takesEl.append(k); } }
@@ -2434,6 +2436,25 @@ const PRESETS = [
     cables: ['o1.x1 > o2.clock', 'o1.d16 > o2.dice', 'o2.pitch > o3.notes', 'o2.gate > o4.gate', 'o3.out > o5.in', 'o4.env > o5.ctl',
       'o5.out > o6.in', 'o1.d8 > o7.clock', 'o7.out > o6.k:freeze', 'o11.out > o6.k:spread', 'o5.out > o8.in',
       'o6.out > o12.in1', 'o8.out > o12.in2', 'o12.out > o9.in', 'o9.out > o10.in', 'o10.out > o14.in', 'o14.out > o13.in'] },
+
+  { id: 'loops', name: 'loop memory', note: '96 bpm · two loopers catch the melody, one slow and backwards, one fast and chopped; the melody moves on, the loops remember',
+    mods: [['o1', 'clock', { bpm: 96 }],
+      // a new melody every 16 beats, so the live part drifts away from what the loopers caught
+      ['o2', 'steps', { s0: 0, s1: 7, s2: 12, s3: 3, s4: 10, s5: 7, s6: 15, s7: 5, s8: 0, s9: 12, s10: 7, s11: 10, s12: 3, s13: 5, s14: 7, s15: -2, on: [1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 0] }],
+      ['o3', 'osc', { freq: 220, wave: 2 }], ['o4', 'env', { a: 0.004, d: 0.25, s: 0.2, r: 0.35 }],
+      ['o5', 'filter', { cutoff: 900, res: 4 }], ['o6', 'lfo', { rate: 0.07, depth: 0.5, shape: 0 }], ['o7', 'amp', { level: 0 }], ['o8', 'echo', { time: 0.469, note: 5, fb: 0.4, mix: 0.3 }],
+      // looper 1: two bars, backwards, an octave down, washed in reverb
+      ['o9', 'looper', { bars: 1, speed: 0.5, dir: 1, mix: 1, arm: 1 }], ['o10', 'space', { size: 7, mix: 0.6 }],
+      // looper 2: one bar at double speed; every other beat a random hit throws it to another place in the loop
+      ['o11', 'looper', { bars: 0, speed: 2, start: 0.5, mix: 1, arm: 1 }], ['o12', 'dice'], ['o13', 'chorus', { rate: 0.3, depth: 0.5, mix: 0.4 }],
+      ['o14', 'beats', { pat: [[1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1]] }],
+      ['o15', 'kick', { pitch: 48, decay: 0.4, sweep: 0.5, drive: 0.3 }], ['o16', 'snare', { pitch: 190, decay: 0.16, snappy: 0.7, vol: 0.5 }], ['o17', 'hat', { pitch: 0.7, decay: 0.05, vol: 0.4 }],
+      ['o18', 'mixer', { l1: 0.7, p1: 0, l2: 0.9, p2: -0.35, l3: 0.4, p3: 0.5, l4: 0.6, p4: 0, l5: 0.4, p5: 0.2 }], ['o19', 'out', { vol: 0.5 }]],
+    cables: ['o1.x2 > o2.clock', 'o1.d16 > o2.dice', 'o2.pitch > o3.notes', 'o2.gate > o4.gate', 'o3.out > o5.in', 'o6.out > o5.k:cutoff', 'o4.env > o5.k:cutoff',
+      'o5.out > o7.in', 'o4.env > o7.ctl', 'o7.out > o8.in', 'o1.x1 > o8.k:time', 'o8.out > o18.in1',
+      'o7.out > o9.in', 'o1.d4 > o9.clock', 'o9.out > o10.in', 'o10.out > o18.in2',
+      'o8.out > o11.in', 'o1.d4 > o11.clock', 'o1.d2 > o12.hit', 'o12.out > o11.k:start', 'o11.out > o13.in', 'o13.out > o18.in3',
+      'o1.x4 > o14.clock', 'o14.r0 > o15.hit', 'o14.r1 > o16.hit', 'o14.r2 > o17.hit', 'o15.out > o18.in4', 'o16.out > o18.in5', 'o17.out > o18.in5', 'o18.out > o19.in'] },
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
