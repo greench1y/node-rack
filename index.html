@@ -147,6 +147,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .acts{display:flex;gap:6px;justify-content:center}
 .opts.bars button{min-width:0;flex:none;width:46px;max-width:none}
 .obj:not(.synced) .opts.bars button{opacity:.55}.obj:not(.synced) .opts.bars button.on{background:var(--mu);color:var(--fg)}
+.opts.four button{flex:none;width:50px;max-width:none}
 .opts.dirs button{flex:none;width:72px;max-width:none}
 .tb.live{background:#ff4f1f;color:#fff}
 @keyframes breathe{50%{box-shadow:0 0 0 7px rgba(255,79,31,.3)}}
@@ -490,6 +491,62 @@ const WORKLET = '(' + (function () {
         L[n] = s * (1 - mix) + yl * mix * 1.4; R[n] = s * (1 - mix) + yr * mix * 1.4;
       }
       return this.alive;
+    }
+  });
+
+  // weave: two arpeggios of different lengths (5 against 7...) on one clock, played by a hand that drags and rushes, over a slow choir
+  registerProcessor('nr-weave', class extends Base {
+    static get parameterDescriptors() { const k = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'k-rate' });
+      return [k('root', 110, 20, 1000), k('drift', 0.4, 0, 1), k('open', 0.45, 0, 1), k('choir', 0.4, 0, 1), k('tail', 0.35, 0, 1)]; }
+    constructor() { super(); this.SC = [[0, 2, 3, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 1, 3, 5, 7, 8, 10]]; this.WALK = [[0, 3, 0, 6], [0, 5, 2, 6], [0, 1, 0, 4], [0, 1, 0, 6]];
+      this.PAIR = [[7, 5], [5, 3], [7, 8], [7, 4]]; this.mood = 0; this.pair = 0; this.idx = -1; this.q = []; this.t = 0; this.free = true; this.fc = 0; this.pc = this.pd = false; this.fg = 0; this.hum = [0, 0]; this.c = 0; this.shift = 0;
+      this.v = [0, 1].map(() => Array.from({ length: 4 }, () => ({ on: 0, st: 0, p1: Math.random(), p2: Math.random(), e: 0, a: 0, f: 0, vel: 0, dr: 0, w1: 0, w2: 0, x1: 0, x2: 0 })));
+      this.ch = Array.from({ length: 6 }, (_, k) => ({ p: Math.random(), st: 0, dr: 0, vb: Math.random() * 6 })); this.fm = Array.from({ length: 6 }, () => ({ a: 0, b: 0 })); this.vw = Math.random() * 4; this.pan = 0; this.deg = 0; this.seed(7); }
+    seed(n) { let a = n >>> 0; const r = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      const line = (from, rest) => { const o = []; for (let k = 0; k < 8; k++) { let d; do d = from[Math.floor(r() * from.length)]; while (d === o[k - 1]); o.push(k && r() < rest && o[k - 1] !== null ? null : d); } return o; };
+      this.L = [line([0, 2, 4, 4, 6, 7, 8], 0.14), line([7, 9, 11, 8, 13, 14, 11], 0.3)]; this.L[0][0] = 0; }
+    msg(d) { if ('seed' in d) this.seed(d.seed); if ('mood' in d) this.mood = d.mood; if ('pair' in d) this.pair = d.pair; if ('free' in d) this.free = d.free; }
+    g() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.2; }
+    semi(d) { const S = this.SC[this.mood]; return S[(d % 7 + 7) % 7] + 12 * Math.floor(d / 7); }
+    step(n, drift) { const P = this.PAIR[this.pair]; this.idx++; const at = [this.idx % P[0], this.idx % P[1]];
+      if (!at[0]) { this.fg = Math.round(sampleRate * 0.02); this.deg = this.WALK[this.mood][Math.floor(this.idx / (P[0] * 4)) % 4]; }
+      for (let l = 0; l < 2; l++) { const d = this.L[l][at[l]]; this.hum[l] = 0.92 * this.hum[l] + 0.39 * this.g();   // the drag is remembered from note to note, like a player's
+        if (d === null) continue; const late = Math.max(0, drift * (0.014 + 0.009 * this.hum[l] + 0.004 * this.g()));
+        const oct = l && Math.random() < drift * 0.12 ? 7 : 0; this.q.push({ t: this.t + n + late * sampleRate, l, s: this.semi(d + this.deg + oct) + this.shift, vel: (at[l] ? 0.72 : 1) * (1 - drift * 0.35 * Math.random()) }); }
+      this.port.postMessage({ a: at[0], b: at[1], na: P[0], nb: P[1], ra: this.L[0][at[0]] === null, rb: this.L[1][at[1]] === null }); }
+    process(i, o, p) {
+      const ck = i[0] && i[0][0], nt = i[1] && i[1][0], di = i[2] && i[2][0], OL = o[0][0], OR = o[0][1] || OL, G = o[1][0], sr = sampleRate, N = OL.length;
+      const root = p.root[0], drift = p.drift[0], open = p.open[0], choir = p.choir[0], tail = 0.05 * Math.pow(40, p.tail[0]), dt = N / sr; if (nt) this.shift = Math.round(nt[0] * 12);
+      // slow things, once per block
+      this.pan += dt * 0.11; this.vw += dt * 0.13; const kE = Math.exp(-1 / (sr * tail)), kF = Math.exp(-1 / (sr * Math.min(0.5, tail * 0.45)));
+      for (let l = 0; l < 2; l++) for (const v of this.v[l]) if (v.e > 1e-4) { v.dr += -v.dr * dt * 0.7 + this.g() * Math.sqrt(dt) * 1.1; const c = v.dr * drift * 13;
+          const f = root * Math.pow(2, (v.s + c / 100) / 12); v.i1 = Math.min(0.45, f / sr); v.i2 = Math.min(0.45, f * (l ? 2.003 : 1.0045) / sr);
+          const fc = Math.min(sr * 0.4, (l ? 260 : 130) * Math.pow(2, open * 5 + v.fe * v.vel * 2.4 + v.s / 24)); v.gg = Math.tan(Math.PI * fc / sr); }
+      const VW = [[300, 870, 2240], [570, 840, 2410], [730, 1090, 2440], [530, 1840, 2480]], vi = Math.floor(this.vw) % 4, vf = this.vw % 1, vs = vf * vf * (3 - 2 * vf), fo = [0, 1, 2].map(k => Math.tan(Math.PI * (VW[vi][k] * (1 - vs) + VW[(vi + 1) % 4][k] * vs) / sr));
+      const cd = [0, 4, 8].map(d => this.semi(d + this.deg)); this.ch.forEach((v, k) => { const tg = cd[k % 3] + this.shift + (k === 5 ? 0 : 12) - (k === 0 ? 12 : 0); v.st += (tg - v.st) * dt * 2.2; v.dr += -v.dr * dt * 0.5 + this.g() * Math.sqrt(dt) * 0.8; v.vb += dt * (4.6 + k * 0.17);
+        v.i = root * Math.pow(2, (v.st + (v.dr * (4 + drift * 14) + Math.sin(v.vb * 6.283) * 7) / 100) / 12) / sr; });
+      const pa = Math.sin(this.pan * 6.283) * 0.55, al = Math.sqrt(0.5 - pa / 2), ar = Math.sqrt(0.5 + pa / 2), bl = ar, br = al, swell = 0.75 + 0.25 * Math.sin(this.pan * 3.7);
+      const blep = (t, d) => t < d ? (t /= d, t + t - t * t - 1) : t > 1 - d ? (t = (t - 1) / d, t * t + t + t + 1) : 0;
+      for (let n = 0; n < N; n++) {
+        const c = (ck ? ck[n] : 0) > 0.5; if (c && !this.pc) this.step(n, drift); this.pc = c;
+        if (this.free && ++this.fc >= sr / 7.2) { this.fc = 0; this.step(n, drift); }
+        const d = (di ? di[n] : 0) > 0.5; if (d && !this.pd) this.port.postMessage('dice'); this.pd = d;
+        G[n] = this.fg > 0 ? (this.fg--, 1) : 0;
+        for (let k = this.q.length - 1; k >= 0; k--) if (this.q[k].t <= this.t + n) { const e = this.q.splice(k, 1)[0]; let b = this.v[e.l][0]; for (const v of this.v[e.l]) if (v.e < b.e) b = v;
+            b.s = e.s; b.vel = e.vel; b.e = 1; b.fe = 1; b.a = 0; const f = root * Math.pow(2, e.s / 12); b.i1 = Math.min(0.45, f / sr); b.i2 = Math.min(0.45, f * (e.l ? 2.003 : 1.0045) / sr); b.gg = Math.tan(Math.PI * Math.min(sr * 0.4, (e.l ? 260 : 130) * Math.pow(2, open * 5 + e.vel * 2.4 + e.s / 24)) / sr); }
+        let A = 0, B = 0;
+        for (let l = 0; l < 2; l++) for (const v of this.v[l]) { if (v.e <= 1e-4) continue;
+            v.p1 += v.i1; if (v.p1 >= 1) v.p1 -= 1; v.p2 += v.i2; if (v.p2 >= 1) v.p2 -= 1; let x;
+            if (!l) { const h = (v.p2 + 0.42) % 1; x = (2 * v.p1 - 1 - blep(v.p1, v.i1)) * 0.6 + ((v.p2 < 0.58 ? 1 : -1) + blep(v.p2, v.i2) - blep(h, v.i2)) * 0.35; }   // thick saw + pulse
+            else x = Math.sin(6.2832 * v.p1 + (0.4 + 2.2 * v.fe * v.vel) * Math.sin(6.2832 * v.p2)) * 0.9;   // glassy bell
+            const g = v.gg, R = l ? 1.2 : 0.55, hp = (x - (R + g) * v.x1 - v.x2) / (1 + g * (g + R)), bp = g * hp + v.x1, lp = g * bp + v.x2; v.x1 = g * hp + bp; v.x2 = g * bp + lp;
+            v.a += (1 - v.a) * 0.008; v.e *= kE; v.fe *= kF; const y = Math.tanh(lp * 1.3) * v.a * v.e * v.vel; if (l) B += y; else A += y; }
+        let cl = 0, cr = 0;
+        if (choir > 0.001) { let sl = 0, sR = 0; for (let k = 0; k < 6; k++) { const v = this.ch[k]; v.p += v.i; if (v.p >= 1) v.p -= 1; const y = 2 * v.p - 1 - blep(v.p, v.i); if (k & 1) sR += y; else sl += y; }
+          for (let k = 0; k < 6; k++) { const F = this.fm[k], g = fo[k % 3], R = 0.13, x = k < 3 ? sl : sR, hp = (x - (R + g) * F.a - F.b) / (1 + g * (g + R)), bp = g * hp + F.a, lp = g * bp + F.b; F.a = g * hp + bp; F.b = g * bp + lp; const y = bp * R * [1, 0.7, 0.35][k % 3]; if (k < 3) cl += y; else cr += y; } }
+        const cg = choir * swell * 0.55, a = A * 0.6, b = B * 0.5;
+        OL[n] = Math.tanh(a * al + b * bl + (cl + cr * 0.35) * cg); OR[n] = Math.tanh(a * ar + b * br + (cr + cl * 0.35) * cg); }
+      this.t += N; return this.alive;
     }
   });
 
@@ -933,7 +990,7 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
   press: m => ({ move: (dx, dy) => nudge(m, 'vol', -dy / 150) }) };
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
-const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'noise', 'kick', 'snare', 'hat']],
+const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'weave', 'noise', 'kick', 'snare', 'hat']],
   ['control', ['env', 'lfo', 'dice', 'dial', 'slider']], ['shape', ['filter', 'amp']],
   ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'grains', 'looper', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
@@ -1458,7 +1515,7 @@ function syncEcho(m) { if (!m.el) return; let ck = null; for (const c of cables)
   if (T === m.syncT || (T && m.syncT && Math.abs(T / m.syncT - 1) < 0.0005)) return;
   m.syncT = T; m.el.classList.toggle('synced', !!T); applyVal(m, 'time', m.v.time); }
 // right away on any cable, tempo or note change (the draw loop only follows a tempo that is being modulated)
-function syncEchoes() { for (const m of M.values()) if (m.type === 'echo') syncEcho(m); else if (m.type === 'looper') syncLoop(m); }
+function syncEchoes() { for (const m of M.values()) if (m.type === 'echo') syncEcho(m); else if (m.type === 'looper') syncLoop(m); else if (m.type === 'weave') syncWeave(m); }
 // picking a note length with nothing plugged in runs the cable from the tempo tile by itself
 D.echo.pick = (m, id, i) => { setVal(m, id, i);
   if (!cables.some(c => c.t[0] === m.id && isSync(c))) { const ck = [...M.values()].find(x => x.type === 'clock'); if (ck) addCable([ck.id, 'x1'], [m.id, 'k:time']); } };
@@ -1805,6 +1862,7 @@ const ICO = {
 };
 ICO.rec = '<circle class="f" cx="10" cy="10" r="5"/>';
 const BTN = {
+  weave: { dice: ['dice', 'New pair of melodies', m => randWeave(m)] },
   looper: { rec: ['rec', 'Record a loop. Press again to stop; once it plays, press to add a layer', m => loopPress(m)] },
   steps: { dice: ['dice', 'New random notes', m => randNotes(m)], reset: ['restart', 'Back to the first step', m => restartSeq(m)], rhythm: ['rhythm', 'New random rhythm (some steps rest)', m => randRhythm(m)] },
   beats: { dice: ['dice', 'New random beat', m => randPattern(m)] },
@@ -2118,6 +2176,34 @@ D.grains = { name: 'Grains — chops the sound into tiny pieces and sprays them 
       g.globalAlpha = e * (0.4 + 0.6 * Math.max(lv, 0.3)); disc(g, x, y, 2 + sz * 9 * e, frz ? O : (k % 4 ? ink(m) : O)); }
     g.globalAlpha = 1; },
   press: m => ({ move: (dx, dy) => { nudge(m, 'size', dx / 200); nudge(m, 'dens', -dy / 150); } }) };
+/* ---------------- weave ---------------- */
+Object.assign(LBL, { root: 'pitch', drift: 'drift', open: 'bright', choir: 'choir', tail: 'tail' }); OUTL.first = 'first';
+function randWeave(m) { flash(m, 'dice'); m.v.seed = Math.floor(Math.random() * 1e9); m.A?.w.port.postMessage({ seed: m.v.seed }); save(); }
+// no beat plugged in: it runs on its own clock
+function syncWeave(m) { const free = !cables.some(c => c.t[0] === m.id && c.t[1] === 'clock'); if (m.A && free !== m.free) { m.free = free; m.A.w.port.postMessage({ free }); } }
+const PAIRS = [[7, 5], [5, 3], [7, 8], [7, 4]];
+D.weave = { name: 'Weave — two crooked melodies of different lengths, a hand that drags, and a ghost choir · drag ↔ bright, ↕ drift', w: 200, h: 118, cls: 'xy',
+  params: { root: { min: 40, max: 440, v: 110, exp: 1, u: 'Hz' }, drift: { min: 0, max: 1, v: 0.4, ...pct }, open: { min: 0, max: 1, v: 0.45, ...pct }, choir: { min: 0, max: 1, v: 0.4, ...pct }, tail: { min: 0, max: 1, v: 0.35, ...pct },
+    pair: { o: 4, v: 0 }, mood: { o: 4, v: 0 } },
+  init: v => { v.seed = 7; },
+  pin: ['root', 'drift', 'open', 'choir', 'tail', 'pair', 'mood'], enc: ['root', 'drift', 'open', 'choir', 'tail'],
+  opts: { pair: ['7 : 5', '5 : 3', '7 : 8', '7 : 4'], mood: ['dusk', 'fog', 'glow', 'dread'] }, optCls: { pair: 'four', mood: 'four' },
+  ins: [{ id: 'clock', k: 'gate' }, { id: 'notes', k: 'cv' }, { id: 'dice', k: 'gate' }], outs: [{ id: 'out', k: 'audio' }, { id: 'first', k: 'gate' }],
+  build(c, m) { const w = new AudioWorkletNode(c, 'nr-weave', { numberOfInputs: 3, numberOfOutputs: 2, outputChannelCount: [2, 1], channelCount: 1, channelCountMode: 'explicit' }), an = meter(c, w);
+    w.port.postMessage({ seed: m.v.seed }); m.free = null; queueMicrotask(() => syncWeave(m));
+    w.port.onmessage = e => { if (e.data === 'dice') return randWeave(m); m.wv = e.data; (m.tr ||= []).push(e.data); if (m.tr.length > 36) m.tr.shift(); m.wt = performance.now(); };
+    return { nodes: [w, an], w, an, ins: { clock: [w, 0], notes: [w, 1], dice: [w, 2] }, outs: { out: [w, 0], first: [w, 1] }, params: P(w, ['root', 'drift', 'open', 'choir', 'tail']),
+      set: { pair: i => { w.port.postMessage({ pair: i }); m.tr = []; }, mood: i => w.port.postMessage({ mood: i }) } }; },
+  // two rings, one dot per step; every hit ties the two current dots together, and the threads draw the whole pattern
+  draw(g, m, W, H, now) {
+    const [na, nb] = PAIRS[iv(m, 'pair')], cx = W / 2, cy = H / 2, dr = iv(m, 'drift'), t = now / 1000, k1 = ink(m), k2 = acc(m), s = m.wv, lv = clamp(rms(m.A?.an) * 4), pop = Math.exp(-(now - (m.wt || -1e9)) / 160);
+    const at = (r, i, n, d) => { const a = (i / n - 0.25) * 2 * Math.PI + d * t * 0.12, w = 1 + dr * 0.09 * Math.sin(t * 0.9 + i * 2.1 + r); return [cx + Math.cos(a) * r * w * 1.55, cy + Math.sin(a) * r * w]; };
+    const RA = 50, RB = 24, tr = m.tr?.length ? m.tr : Array.from({ length: 35 }, (_, i) => ({ a: i % na, b: i % nb, na, nb }));
+    g.lineCap = 'round'; tr.forEach((e, i) => { if (e.na !== na || e.nb !== nb) return; const [x, y] = at(RA, e.a, na, 1), [u, v] = at(RB, e.b, nb, -1), age = (i + 1) / tr.length; g.globalAlpha = 0.12 + 0.75 * age * age; g.strokeStyle = i % 3 ? k1 : k2; g.lineWidth = 0.8 + age * 1.4;
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(cx + (y - cy) * (0.5 + lv), cy - (x - cx) * 0.35, u, v); g.stroke(); });
+    g.globalAlpha = 1; for (let i = 0; i < na; i++) { const on = s && s.a === i; disc(g, ...at(RA, i, na, 1), on ? 4 + 3 * pop : 3, on ? k2 : k1); }
+    for (let i = 0; i < nb; i++) { const on = s && s.b === i; disc(g, ...at(RB, i, nb, -1), on ? 3.5 + 3 * pop : 2.5, on ? k2 : k1); } },
+  press: m => ({ move: (dx, dy) => { nudge(m, 'open', dx / 200); nudge(m, 'drift', -dy / 150); } }) };
 /* ---------------- WAV ---------------- */
 function wavHead(frames, sr, fl) { const by = fl ? 4 : 2, d = new DataView(new ArrayBuffer(44)), str = (o, t) => { for (let i = 0; i < 4; i++) d.setUint8(o + i, t.charCodeAt(i)); }, size = frames * 2 * by;
   str(0, 'RIFF'); d.setUint32(4, 36 + size, true); str(8, 'WAVE'); str(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, fl ? 3 : 1, true); d.setUint16(22, 2, true);
@@ -2455,6 +2541,25 @@ const PRESETS = [
       'o7.out > o9.in', 'o1.d4 > o9.clock', 'o9.out > o10.in', 'o10.out > o18.in2',
       'o8.out > o11.in', 'o1.d4 > o11.clock', 'o1.d2 > o12.hit', 'o12.out > o11.k:start', 'o11.out > o13.in', 'o13.out > o18.in3',
       'o1.x4 > o14.clock', 'o14.r0 > o15.hit', 'o14.r1 > o16.hit', 'o14.r2 > o17.hit', 'o15.out > o18.in4', 'o16.out > o18.in5', 'o17.out > o18.in5', 'o18.out > o19.in'] },
+
+  { id: 'crooked', name: 'crooked light', note: '122 bpm · seven against five: two woven arpeggios, a ghost choir, a kit in 7/8 and a backwards memory of it all — a nod to The Smile, Thom Yorke and James Holden',
+    mods: [['o1', 'clock', { bpm: 122 }],
+      ['o2', 'weave', { root: 110, drift: 0.5, open: 0.56, choir: 0.5, tail: 0.38, pair: 0, mood: 0, seed: 7 }], ['o3', 'lfo', { rate: 0.05, depth: 0.45, shape: 1 }], ['o4', 'lfo', { rate: 0.09, depth: 0.5, shape: 0 }],
+      ['o5', 'phaser', { rate: 0.08, depth: 0.7, mix: 0.35 }], ['o6', 'echo', { time: 0.369, note: 5, fb: 0.5, mix: 0.3 }], ['o7', 'space', { size: 6, mix: 0.35 }],
+      // memory: two bars of the weave, backwards and an octave down. Four against seven, so it never lines up the same way
+      ['o8', 'looper', { bars: 1, speed: 0.5, dir: 1, mix: 1, arm: 1 }], ['o9', 'space', { size: 8, mix: 0.75 }],
+      // bass: seven eighths, root and fifth
+      ['o10', 'steps', { s0: 0, s1: 0, s2: 0, s3: 0, s4: 0, s5: 7, s6: -2, len: 7, on: [1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }], ['o11', 'osc', { freq: 55, wave: 2 }], ['o12', 'env', { a: 0.005, d: 0.22, s: 0.3, r: 0.12 }],
+      ['o13', 'filter', { cutoff: 260, res: 3 }], ['o14', 'amp', { level: 0 }], ['o15', 'drive', { drive: 2.5, tone: 2500 }], ['o16', 'dice'],
+      // the kit, also in seven: kick 1 and 4, snare on 5 with a ghost at the end of every second bar
+      ['o17', 'steps', { len: 7, on: [1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }], ['o18', 'steps', { len: 14, on: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0] }],
+      ['o19', 'kick', { pitch: 48, decay: 0.32, sweep: 0.45, drive: 0.35 }], ['o20', 'snare', { pitch: 175, decay: 0.17, snappy: 0.75, vol: 0.55 }], ['o21', 'hat', { pitch: 0.6, decay: 0.045, vol: 0.4 }], ['o22', 'dice'],
+      ['o23', 'mixer', { l1: 1.2, p1: 0, l2: 0.35, p2: 0, l3: 0.38, p3: 0, l4: 0.95, p4: -0.12, l5: 0.7, p5: 0.35, l6: 0.75, p6: -0.2 }], ['o24', 'out', { vol: 0.8 }]],
+    cables: ['o1.x4 > o2.clock', 'o3.out > o2.k:open', 'o4.out > o2.k:choir', 'o2.out > o5.in', 'o5.out > o6.in', 'o1.x1 > o6.k:time', 'o6.out > o7.in', 'o7.out > o23.in1',
+      'o2.out > o8.in', 'o1.d4 > o8.clock', 'o8.out > o9.in', 'o9.out > o23.in6',
+      'o1.x2 > o10.clock', 'o10.pitch > o11.notes', 'o10.gate > o12.gate', 'o11.out > o13.in', 'o12.env > o13.k:cutoff', 'o2.first > o16.hit', 'o16.out > o13.k:res', 'o13.out > o14.in', 'o12.env > o14.ctl', 'o14.out > o15.in', 'o15.out > o23.in2',
+      'o1.x2 > o17.clock', 'o1.x2 > o18.clock', 'o17.gate > o19.hit', 'o18.gate > o20.hit', 'o1.x4 > o21.hit', 'o1.x4 > o22.hit', 'o22.out > o21.k:decay',
+      'o19.out > o23.in3', 'o20.out > o23.in4', 'o21.out > o23.in5', 'o23.out > o24.in'] },
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
