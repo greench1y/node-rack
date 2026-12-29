@@ -32,6 +32,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 /* tile: one flat colour, big radius; knobs = solid circles with a tick */
 .obj{position:absolute;padding:14px;border-radius:28px;background:#000;cursor:grab}
+#marq{position:fixed;z-index:5;border:2px dashed #ff4f1f;background:#ff4f1f1f;border-radius:6px;pointer-events:none}#marq[hidden]{display:none}
 .obj.sel{outline:3px solid #ff4f1f;outline-offset:4px}
 .obj canvas{display:block;cursor:ns-resize;touch-action:none}
 .obj canvas.xy{cursor:move}
@@ -1735,14 +1736,14 @@ function removeObj(id, quiet) {
       for (const c of own) if (M.has(c.f[0]) && M.has(c.t[0])) addCable(c.f, c.t); select(n); save(); });
     return; }
   cables = cables.filter(c => { if (c.f[0] === id || c.t[0] === id) { wire(c, false); return false; } return true; });
-  if (m.A) kill(m.A); m.el.remove(); M.delete(id); drawCables(); save();
+  if (m.A) kill(m.A); m.el.remove(); M.delete(id); sels.delete(m); drawCables(); save();
 }
 function addCable(f, t) {
   if (cables.some(c => c.f + '' === f + '' && c.t + '' === t + '')) return;
   const c = { f, t }; cables.push(c); wire(c, true); drawCables(); save();
 }
 function removeCable(c) { wire(c, false); cables = cables.filter(x => x !== c); drawCables(); save(); }
-function clearAll() { for (const m of M.values()) { if (m.A) kill(m.A); m.el.remove(); } M.clear(); cables = []; drawCables(); }
+function clearAll() { for (const m of M.values()) { if (m.A) kill(m.A); m.el.remove(); } M.clear(); sels.clear(); cables = []; drawCables(); }
 
 const outKind = f => (D[M.get(f[0])?.type]?.outs || []).find(o => o.id === f[1])?.k || 'audio';
 const jackQ = (mid, pid, dir) => world.querySelector(`.jack[data-mid="${mid}"][data-pid="${CSS.escape(pid)}"][data-dir="${dir}"]`);
@@ -1793,7 +1794,7 @@ function beginCable(end, cx, cy) {
 // which cable is under the pointer while dragging (hit paths are switched off during a drag, so probe briefly)
 function endPatching() { document.body.classList.remove('patching'); world.querySelectorAll('.jack.ok,.jack.no').forEach(j => j.classList.remove('ok', 'no')); }
 
-let drag = null, mdrag = null, chit = null, ztop = 1, sel = null;
+let drag = null, mdrag = null, chit = null, ztop = 1; const sels = new Set();
 // jacks get tiny when zoomed out and cables lie on top of them: find the nearest jack within a screen-space radius
 const jackR = () => 12 * Math.max(1, view.z);
 function nearJack(x, y, r = jackR(), dir) { let best = null, bd = r;
@@ -1841,7 +1842,43 @@ addEventListener('pointerdown', e => {
   const ctl = e.target.closest('.enc,button,canvas'), j = e.target.closest('.jack') || (!ctl ? nearJack(e.clientX, e.clientY) : null);
   if (j) grabJack(j, e);
 }, true);
-function select(m) { sel?.el.classList.remove('sel'); sel = m; m?.el.classList.add('sel'); if (m && csel) { csel = null; drawCables(); } }
+// tiles can be selected one by one or several: Shift-click adds or takes away, Shift-drag on empty space draws a frame
+function setSel(list) { for (const m of sels) m.el.classList.remove('sel'); sels.clear(); for (const m of list) { sels.add(m); m.el.classList.add('sel'); }
+  if (sels.size && csel) { csel = null; drawCables(); } }
+function select(m) { setSel(m ? [m] : []); }
+const tname = m => D[m.type].name.split(' — ')[0].toLowerCase(), tcount = l => l.length === 1 ? tname(l[0]) : l.length + ' tiles';
+/* copy & paste: values and the cables between the copied tiles come along */
+let clip = null, lastPt = null;
+addEventListener('pointermove', e => { lastPt = e.target.closest?.('#pal,#tb,#pmenu') ? null : [e.clientX, e.clientY]; }, true);
+function copySel() { if (!sels.size) return; const l = [...sels], ids = new Set(l.map(m => m.id));
+  clip = structuredClone({ mods: l.map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables: cables.filter(c => ids.has(c.f[0]) && ids.has(c.t[0])).map(c => ({ f: c.f, t: c.t })) });
+  showToast('Copied ' + tcount(l) + (l.length === 1 ? ' · Shift-click to pick several' : '')); }
+function paste() { if (!clip) return; const at = lastPt || [innerWidth / 2, innerHeight / 2], [cx, cy] = toWorld(...at), old = [...M.values()], ids = new Map();
+  const add = clip.mods.map(s => { const m = addObj(s.type, s.x, s.y, s.v); ids.set(s.id, m.id); return m; });
+  const box = m => [m.x, m.y, m.x + m.el.offsetWidth, m.y + m.el.offsetHeight], B = add.map(box), O = old.map(box), G = 20;
+  const x0 = Math.min(...B.map(b => b[0])), y0 = Math.min(...B.map(b => b[1])), x1 = Math.max(...B.map(b => b[2])), y1 = Math.max(...B.map(b => b[3]));
+  // centred on the pointer, or the nearest place where nothing gets covered
+  const bx = cx - (x0 + x1) / 2, by = cy - (y0 + y1) / 2, S = 30, N = 80; let dx = bx, dy = by;
+  const free = (a, b) => !B.some(q => O.some(o => q[0] + a < o[2] + G && q[2] + a > o[0] - G && q[1] + b < o[3] + G && q[3] + b > o[1] - G));
+  search: for (let r = 0; r <= N; r++) { let bd = 1e9;
+    for (let i = -r; i <= r; i++) for (const [u, v] of [[i, -r], [i, r], [-r, i], [r, i]]) { const d = Math.hypot(u, v); if (d < bd && free(bx + u * S, by + v * S)) { bd = d; dx = bx + u * S; dy = by + v * S; } }
+    if (bd < 1e9) break search; }
+  for (const m of add) { m.x = Math.round(m.x + dx); m.y = Math.round(m.y + dy); m.el.style.left = m.x + 'px'; m.el.style.top = m.y + 'px'; m.el.style.zIndex = ++ztop; }
+  for (const c of clip.cables) addCable([ids.get(c.f[0]), c.f[1]], [ids.get(c.t[0]), c.t[1]]);
+  setSel(add); drawCables(); save();
+  const mx = ((x0 + x1) / 2 + dx) * view.z + view.x, my = ((y0 + y1) / 2 + dy) * view.z + view.y; if (mx < 190 || my < 0 || mx > innerWidth || my > innerHeight) fitView();
+  showToast('Pasted ' + tcount(add), () => { for (const m of add) removeObj(m.id, true); }); }
+function removeSel() { const l = [...sels].filter(m => M.has(m.id)); if (l.length < 2) { if (l[0]) removeObj(l[0].id); return; }
+  const snap = l.map(m => structuredClone({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), was = cables.map(c => ({ f: c.f, t: c.t })), key = c => c.f + '>' + c.t;
+  for (const m of l) removeObj(m.id);
+  showToast('Removed ' + l.length + ' tiles', () => { const back = snap.map(s => addObj(s.type, s.x, s.y, s.v, s.id)), W = new Set(was.map(key));
+    for (const c of [...cables]) if (!W.has(key(c))) removeCable(c);
+    for (const c of was) if (M.has(c.f[0]) && M.has(c.t[0])) addCable(c.f, c.t); setSel(back); save(); }); }
+// the frame
+let marq = null; const marqEl = document.body.appendChild(h('div')); marqEl.id = 'marq'; marqEl.hidden = true;
+function marqMove(x, y) { const l = Math.min(x, marq.x), t = Math.min(y, marq.y), r = Math.max(x, marq.x), b = Math.max(y, marq.y);
+  Object.assign(marqEl.style, { left: l + 'px', top: t + 'px', width: r - l + 'px', height: b - t + 'px' }); marqEl.hidden = false;
+  setSel([...M.values()].filter(m => { const q = m.el.getBoundingClientRect(); return marq.had.includes(m) || (q.left < r && q.right > l && q.top < b && q.bottom > t); })); }
 world.addEventListener('pointerdown', e => {
   const o = e.target.closest('.obj'); if (!o) return;
   e.stopPropagation(); const m = M.get(o.dataset.mid); o.style.zIndex = ++ztop;
@@ -1851,7 +1888,8 @@ world.addEventListener('pointerdown', e => {
     if (dir === 'in') { const c = [...cables].reverse().find(c => c.t[0] === mid && c.t[1] === pid);
       if (c) { removeCable(c); beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); cdrag.orig = c; return; } }
     return beginCable({ mid, pid, dir }, e.clientX, e.clientY); }
-  select(m);
+  if (e.shiftKey && !e.target.closest('.enc,button')) { e.preventDefault(); setSel(sels.has(m) ? [...sels].filter(q => q !== m) : [...sels, m]); return; }
+  if (!sels.has(m)) select(m);
   const en = e.target.closest('.enc');
   if (en) { const id = en.dataset.p; m.n = {};
     drag = { m, s: 1, r: en.getBoundingClientRect(), sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, cx: e.clientX, cy: e.clientY, moved: false,
@@ -1863,7 +1901,7 @@ world.addEventListener('pointerdown', e => {
     drag.h = d.press ? d.press(m, x, y, d.w, d.h) : null; e.target.setPointerCapture(e.pointerId);
     return;
   }
-  mdrag = { m, sx: e.clientX, sy: e.clientY, x: m.x, y: m.y };
+  mdrag = { m, sx: e.clientX, sy: e.clientY, all: [...sels].map(q => [q, q.x, q.y]) };
 });
 CG.addEventListener('pointerdown', e => {
   const g = e.target.closest('g[data-i]'); if (!g) return; e.stopPropagation();
@@ -1890,8 +1928,9 @@ addEventListener('pointermove', e => {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
     if (drag.h && (drag.moved || drag.h.abs)) drag.h.move(e.shiftKey ? dx / 4 : dx, e.shiftKey ? dy / 4 : dy, (e.clientX - drag.r.left) * drag.s, (e.clientY - drag.r.top) * drag.s);
   }
-  if (mdrag) { const { m } = mdrag; m.x = Math.round(mdrag.x + (e.clientX - mdrag.sx) / view.z); m.y = Math.round(mdrag.y + (e.clientY - mdrag.sy) / view.z);
-    m.el.style.left = m.x + 'px'; m.el.style.top = m.y + 'px'; drawCables(); }
+  if (mdrag) { if (Math.hypot(e.clientX - mdrag.sx, e.clientY - mdrag.sy) > 3) mdrag.moved = true;
+    for (const [m, x, y] of mdrag.all) { m.x = Math.round(x + (e.clientX - mdrag.sx) / view.z); m.y = Math.round(y + (e.clientY - mdrag.sy) / view.z);
+      m.el.style.left = m.x + 'px'; m.el.style.top = m.y + 'px'; } drawCables(); }
 });
 addEventListener('pointerup', e => {
   if (cdrag && !cdrag.carry) {
@@ -1902,29 +1941,38 @@ addEventListener('pointerup', e => {
     cdrag = null; drawCables();
   }
   if (drag) { const d = D[drag.m.type]; if (!drag.moved && d.click) d.click(drag.m, drag.x, drag.y, d.w, d.h); drag = null; valEl.style.display = 'none'; save(); }
-  if (mdrag) { mdrag = null; save(); }
+  if (mdrag) { if (!mdrag.moved && sels.size > 1) select(mdrag.m); mdrag = null; save(); }
   if (chit) { if (Math.hypot(e.clientX - chit.x, e.clientY - chit.y) < 5) selectCable(chit.c === csel ? null : chit.c); chit = null; }
 });
 world.addEventListener('dblclick', e => { const en = e.target.closest('.enc'); if (!en) return;
   const m = M.get(en.closest('.obj').dataset.mid), id = en.dataset.p; setVal(m, id, D[m.type].params[id].v); });
 addEventListener('keydown', e => {
-  if (e.target !== document.body) return;
+  if (e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+  // by key position, so it works in any keyboard layout
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    if (e.code === 'KeyC' && sels.size) { e.preventDefault(); copySel(); }
+    else if (e.code === 'KeyV' && clip) { e.preventDefault(); if (!e.repeat && !cdrag) paste(); }
+    else if (e.code === 'KeyA') { e.preventDefault(); setSel([...M.values()]); }
+    return; }
   if (e.key === 'Escape' && cdrag?.carry) return endCarry(null);
-  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); togglePlay(); }
   if ((e.key === 'Backspace' || e.key === 'Delete') && csel) { const c = csel; csel = null; removeCable(c); return; }
   if (e.key === 'Escape' && csel) return selectCable(null);
-  if ((e.key === 'Backspace' || e.key === 'Delete') && sel) { removeObj(sel.id); sel = null; }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && sels.size) removeSel();
+  if (e.key === 'Escape' && sels.size) select(null);
 });
 // pan & pinch on empty canvas
 const ptrs = new Map(); let pan = null, pinchD = 0;
-vp.addEventListener('pointerdown', e => { select(null); if (csel) selectCable(null);
+vp.addEventListener('pointerdown', e => {
+  if (e.shiftKey && !e.button && !ptrs.size) { marq = { x: e.clientX, y: e.clientY, had: [...sels] }; vp.setPointerCapture(e.pointerId); return; }
+  select(null); if (csel) selectCable(null);
   ptrs.set(e.pointerId, [e.clientX, e.clientY]); vp.setPointerCapture(e.pointerId);
   if (ptrs.size === 1) { pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; vp.classList.add('panning'); }
   else if (ptrs.size === 2) { pan = null; const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
-vp.addEventListener('pointermove', e => { if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+vp.addEventListener('pointermove', e => { if (marq) return marqMove(e.clientX, e.clientY); if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinchD) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinchD); pinchD = d; }
   else if (pan) { view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; applyView(); } });
-const ptrEnd = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = 0; if (!ptrs.size) { if (pan) save(); pan = null; vp.classList.remove('panning'); } };
+const ptrEnd = e => { if (marq) { marq = null; marqEl.hidden = true; return; } ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = 0; if (!ptrs.size) { if (pan) save(); pan = null; vp.classList.remove('panning'); } };
 vp.addEventListener('pointerup', ptrEnd); vp.addEventListener('pointercancel', ptrEnd);
 addEventListener('wheel', e => { if (e.target.closest('#pal')) return; e.preventDefault();
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01)); else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); save(); } }, { passive: false });
@@ -2168,7 +2216,7 @@ pmenu.addEventListener('pointerdown', e => e.stopPropagation());
 
 /* ---------------- tidy up: columns that follow the signal, left to right ---------------- */
 const toast = document.getElementById('toast'); let undoPos = null, toastT;
-function showToast(text, undo) { toast.querySelector('span').textContent = text; toast.hidden = false; undoPos = undo;
+function showToast(text, undo) { toast.querySelector('span').textContent = text; toast.hidden = false; undoPos = undo; toast.querySelector('button').style.display = undo ? '' : 'none';
   clearTimeout(toastT); toastT = setTimeout(hideToast, 10000); }
 function hideToast() { toast.hidden = true; undoPos = null; }
 // tiles glide to their new places; cables follow every frame; the view fits once the last tile has landed
