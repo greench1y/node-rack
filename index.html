@@ -148,6 +148,14 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .opts.bars button{min-width:0;flex:none;width:46px;max-width:none}
 .obj:not(.synced) .opts.bars button{opacity:.55}.obj:not(.synced) .opts.bars button.on{background:var(--mu);color:var(--fg)}
 .opts.four button{flex:none;width:50px;max-width:none}
+.encs.grp{gap:0;width:520px;justify-content:flex-start;align-items:flex-start;margin-top:14px}.encs.grp .ol{line-height:24px}.encs.grp .kc~.ol{width:40px;margin-left:12px;margin-right:-6px}.encs.grp .kc{flex:0 1 66px;min-width:0;align-items:center}.encs.grp .kc .kl{align-self:center;font-size:10px}.encs.grp .kr{position:relative}.encs.grp .kr .jack{position:absolute;right:100%}
+.kv{margin-top:3px;font:400 10px/1 "Space Mono",monospace;color:var(--fg);white-space:nowrap;font-variant-numeric:tabular-nums}
+.opts.wv{gap:4px;justify-content:stretch;width:520px}.opts.wv button{flex:1 1 0;min-width:0;max-width:none;padding:0 2px;white-space:nowrap}
+.opts.wv.sc{display:grid;grid-template-columns:auto 52px repeat(6,1fr)}.opts.wv.sc button:nth-of-type(7){grid-column-start:3}
+.ol{flex:none;width:52px;font:700 10px/1 "Space Mono",monospace;text-align:left}
+#big{position:fixed;inset:0;z-index:40;background:#000}#big canvas{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+#big button{position:absolute;right:18px;top:18px;width:44px;height:44px;border-radius:50%;background:#ededeb;color:#000;font:700 20px/44px "Space Mono",monospace}#big button:focus-visible{outline:3px solid #ff4f1f}
+#big span{position:absolute;left:24px;bottom:22px;color:#fff;font:400 13px/1 "Space Mono",monospace;animation:fadeout 1s 4s forwards;pointer-events:none}@keyframes fadeout{to{opacity:0}}
 .opts.ways button{flex:none;width:88px;max-width:none}
 .opts.dirs button{flex:none;width:72px;max-width:none}
 .tb.live{background:#ff4f1f;color:#fff}
@@ -510,55 +518,120 @@ const WORKLET = '(' + (function () {
   // weave: two arpeggios of different lengths (5 against 7...) on one clock, played by a hand that drags and rushes, over a slow choir
   registerProcessor('nr-weave', class extends Base {
     static get parameterDescriptors() { const k = (name, defaultValue, minValue, maxValue) => ({ name, defaultValue, minValue, maxValue, automationRate: 'k-rate' });
-      return [k('root', 110, 20, 1000), k('drift', 0.4, 0, 1), k('open', 0.45, 0, 1), k('choir', 0.4, 0, 1), k('tail', 0.35, 0, 1)]; }
-    constructor() { super(); this.SC = [[0, 2, 3, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 1, 3, 5, 7, 8, 10]]; this.WALK = [[0, 3, 0, 6], [0, 5, 2, 6], [0, 1, 0, 4], [0, 1, 0, 6]];
-      this.PAIR = [[7, 5], [5, 3], [7, 8], [7, 4]]; this.mood = 0; this.pair = 0; this.idx = -1; this.q = []; this.t = 0; this.free = true; this.fc = 0; this.pc = this.pd = false; this.fg = 0; this.hum = [0, 0]; this.c = 0; this.shift = 0;
-      this.v = [0, 1].map(() => Array.from({ length: 4 }, () => ({ on: 0, st: 0, p1: Math.random(), p2: Math.random(), e: 0, a: 0, f: 0, vel: 0, dr: 0, w1: 0, w2: 0, x1: 0, x2: 0 })));
-      this.ch = Array.from({ length: 6 }, (_, k) => ({ p: Math.random(), st: 0, dr: 0, vb: Math.random() * 6 })); this.fm = Array.from({ length: 6 }, () => ({ a: 0, b: 0 })); this.vw = Math.random() * 4; this.pan = 0; this.deg = 0; this.seed(7); }
+      return [k('root', 110, 20, 1000), k('drift', 0.4, 0, 1), k('open', 0.45, 0, 1), k('choir', 0.4, 0, 1), k('tail', 0.35, 0, 1),
+        k('deep', 0, 0, 1), k('spark', 0, 0, 1), k('ghost', 0, 0, 1), k('halo', 0, 0, 1),
+        k('la', 7, 1, 16), k('lb', 5, 1, 16), k('lc', 9, 1, 16), k('nts', 0.5, 0, 1), k('leap', 0.5, 0, 1), k('rests', 0, 0, 1), k('chg', 0, 0, 1), k('color', 5, 0, 7), k('move', 4, 1, 16),
+        k('tmb', 0, 0, 5), k('bite', 0.5, 0, 1), k('rez', 0.5, 0, 1), k('atk', 0.5, 0, 1), k('bal', 0.5, 0, 1), k('swing', 0, 0, 1), k('wander', 0, 0, 1), k('wide', 0.5, 0, 1)]; }
+    constructor() { super(); this.SC = [[0, 2, 3, 5, 7, 9, 10], [0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 6, 7, 9, 11], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 11], [0, 1, 4, 5, 7, 8, 10], [0, 2, 3, 6, 7, 8, 11]];
+      this.WALK = [[0, 3, 0, 6], [0, 5, 2, 6], [0, 1, 0, 4], [0, 1, 0, 6], [0, 4, 5, 3], [0, 3, 5, 4], [0, 1, 0, 6], [0, 5, 0, 4]];
+      this.ORD = [3, 6, 7, 5, 1, 0, 4, 2]; this.P = [7, 5]; this.C = 9; this.MV = 4; this.mu = [false, false]; this.wn = new Float32Array(7); this.wt = new Float32Array(7); this.wc = 0; this.wa = false; this.mood = 0; this.idx = -1; this.q = []; this.t = 0; this.free = true; this.fc = 0; this.pc = this.pd = false; this.fg = 0; this.hum = [0, 0]; this.c = 0; this.shift = 0;
+      this.v = [0, 1].map(() => Array.from({ length: 4 }, () => ({ on: 0, st: 0, p1: Math.random(), p2: Math.random(), e: 0, a: 0, f: 0, vel: 0, dr: 0, w1: 0, w2: 0, x1: 0, x2: 0, n1: 0, n2: 0 })));
+      this.ch = Array.from({ length: 6 }, (_, k) => ({ p: Math.random(), st: 0, dr: 0, vb: Math.random() * 6 })); this.fm = Array.from({ length: 6 }, () => ({ a: 0, b: 0 })); this.vw = Math.random() * 4; this.pan = 0; this.deg = 0;
+      // everything below is new and silent until its knob is turned up
+      this.sd = sampleRate / 7.2; this.ls = -1; this.hg = 0; this.nv = 0; this.pn = false; this.pw = 0;
+      for (const l of this.v) for (const v of l) { v.ph = [v.p2, 0, 0, 0, 0, 0]; v.b = new Float32Array(8192); v.w = 0; v.ex = 0; v.d = 0; }
+      this.bs = { p: 0, i: 0, e: 0, a: 0, lp: 0, f: 50 };
+      this.gb = new Float32Array(262144); this.gw = 0; this.hd = [0, 1].map(k => ({ a: 0, s: 0, S: 1, r: 1, off: k })); this.gs = 0; this.gl = [0, 0];
+      const q = sampleRate / 48000; this.fl = [1447, 1801, 2203, 2579, 3023, 3491, 4001, 4603].map(x => Math.round(x * q)); this.fb = this.fl.map(() => new Float32Array(16384)); this.fz = new Float32Array(8); this.fx = new Float32Array(8); this.fw = 0; this.he = 0;
+      this.sb = new Float32Array(16384); this.sp = 0; this.sW = Math.min(8000, Math.round(0.09 * sampleRate)); this.seed(7); }
     seed(n) { let a = n >>> 0; const r = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
       const line = (from, rest) => { const o = []; for (let k = 0; k < 8; k++) { let d; do d = from[Math.floor(r() * from.length)]; while (d === o[k - 1]); o.push(k && r() < rest && o[k - 1] !== null ? null : d); } return o; };
-      this.L = [line([0, 2, 4, 4, 6, 7, 8], 0.14), line([7, 9, 11, 8, 13, 14, 11], 0.3)]; this.L[0][0] = 0; }
-    msg(d) { if ('seed' in d) this.seed(d.seed); if ('mood' in d) this.mood = d.mood; if ('pair' in d) this.pair = d.pair; if ('free' in d) this.free = d.free; }
+      this.L = [line([0, 2, 4, 4, 6, 7, 8], 0.14), line([7, 9, 11, 8, 13, 14, 11], 0.3)]; this.L[0][0] = 0;
+      // longer lines and the bass thread are drawn after the first eight notes, so an old seed still gives its old melody
+      const more = (L, from, rest) => { while (L.length < 12) { let d; do d = from[Math.floor(r() * from.length)]; while (d === L[L.length - 1]); L.push(r() < rest && L[L.length - 1] !== null ? null : d); } };
+      more(this.L[0], [0, 2, 4, 6, 7, 8], 0.14); more(this.L[1], [7, 9, 11, 8, 13, 14], 0.3); const B = [0]; while (B.length < 12) B.push(r() < 0.55 ? null : [0, 0, 4, -3, 2, 7][Math.floor(r() * 6)]); this.L.push(B);
+      for (const l of this.L) while (l.length < 16) l.push(l[l.length - 12 + (l.length & 1)]);
+      // which steps go first when the melody thins out, and which gaps are filled first when it thickens
+      this.th = this.L.map(l => l.map((_, k) => k ? r() : 0)); }
+    // the melody rewrites itself: one note changes for good; when 'change' is high, whole lines turn around
+    evolve(c) { const R = n => Math.floor(Math.random() * n), pool = [[0, 2, 4, 4, 6, 7, 8], [7, 9, 11, 8, 13, 14, 11]], l = R(2), n = this.P[l], k = n > 1 ? (l ? 0 : 1) + R(n - (l ? 0 : 1)) : 0; this.L[l][k] = k && Math.random() < 0.12 ? null : pool[l][R(7)];
+      if (c > 0.6 && Math.random() < c - 0.5) { const q = R(2), a = this.L[q].slice(0, this.P[q]); if (Math.random() < 0.5) a.reverse(); else a.push(a.shift()); if (a.every(x => x === null)) a[0] = q * 7; this.L[q].splice(0, a.length, ...a); } }
+    msg(d) { if ('seed' in d) this.seed(d.seed); if ('free' in d) this.free = d.free;
+      if (d.hit) this.q.push({ t: this.t, l: d.hit.l, s: this.semi(d.hit.d + this.deg) + this.shift, vel: 0.9 }); }
+    ratio(l, vo) { return [l ? 2.003 : 1.0045, 1.003, l ? 2.001 : 1.002, l ? 3.507 : 2.002, 1.0032, 1][vo]; }
     g() { return (Math.random() + Math.random() + Math.random() - 1.5) * 1.2; }
     semi(d) { const S = this.SC[this.mood]; return S[(d % 7 + 7) % 7] + 12 * Math.floor(d / 7); }
-    step(n, drift) { const P = this.PAIR[this.pair]; this.idx++; const at = [this.idx % P[0], this.idx % P[1]];
-      if (!at[0]) { this.fg = Math.round(sampleRate * 0.02); this.deg = this.WALK[this.mood][Math.floor(this.idx / (P[0] * 4)) % 4]; }
-      for (let l = 0; l < 2; l++) { const d = this.L[l][at[l]]; this.hum[l] = 0.92 * this.hum[l] + 0.39 * this.g();   // the drag is remembered from note to note, like a player's
+    step(n, drift, spark, z) { const P = this.P, C = this.C; this.idx++; const at = [this.idx % P[0], this.idx % P[1]], bc = this.idx % C;
+      if (this.ls >= 0) this.sd = Math.max(0.03, Math.min(1, (this.t + n - this.ls) / sampleRate)) * sampleRate; this.ls = this.t + n;
+      if (z.chg > 0 && this.idx && !at[0] && Math.random() < z.chg) this.evolve(z.chg);
+      if (z.rests > 0) { for (let l = 0; l < 2; l++) if (!at[l]) this.mu[l] = Math.random() < z.rests * 0.75 && !this.mu[1 - l]; } else this.mu[0] = this.mu[1] = false;
+      const late0 = (this.idx & 1) * z.swing * 0.62 * this.sd;
+      if (!at[0]) { this.fg = Math.round(sampleRate * 0.02); this.deg = this.WALK[this.mood][Math.floor(this.idx / (P[0] * this.MV)) % 4]; }
+      for (let l = 0; l < 2; l++) { const c0 = l ? 10 : 4, th = this.th[l][at[l]]; let d = this.L[l][at[l]]; if (d === null) { if (z.nts > 0.5 && th < (z.nts - 0.5) * 2) d = (this.L[l][at[l] - 1] ?? c0) + (at[l] & 1 ? 2 : -1); } else if (z.nts < 0.5 && th >= z.nts * 2) d = null; if (this.mu[l]) d = null;
+        if (d !== null) d = Math.round(c0 + (d - c0) * z.leap * 2); this.hum[l] = 0.92 * this.hum[l] + 0.39 * this.g();   // the drag is remembered from note to note, like a player's
         if (d === null) continue; const late = Math.max(0, drift * (0.014 + 0.009 * this.hum[l] + 0.004 * this.g()));
-        const oct = l && Math.random() < drift * 0.12 ? 7 : 0; this.q.push({ t: this.t + n + late * sampleRate, l, s: this.semi(d + this.deg + oct) + this.shift, vel: (at[l] ? 0.72 : 1) * (1 - drift * 0.35 * Math.random()) }); }
-      this.port.postMessage({ a: at[0], b: at[1], na: P[0], nb: P[1], ra: this.L[0][at[0]] === null, rb: this.L[1][at[1]] === null }); }
+        const oct = l && Math.random() < drift * 0.12 ? 7 : 0; this.q.push({ t: this.t + n + late * sampleRate + late0, l, s: this.semi(d + this.deg + oct) + this.shift, vel: (at[l] ? 0.72 : 1) * (1 - drift * 0.35 * Math.random()) });
+        // sparks: the note stutters inside its own step, getting quieter, sometimes leaping an octave
+        if (spark > 0 && Math.random() < spark * 0.6 && this.q.length < 48) { const e = this.q[this.q.length - 1], c = 2 + Math.floor(Math.random() * (1 + spark * 2.9)), up = Math.random() < 0.35 ? 12 : 0; for (let k = 1; k < c; k++) this.q.push({ t: e.t + this.sd * k / c, l, s: e.s + (k === c - 1 ? up : 0), vel: e.vel * Math.pow(0.68, k) }); } }
+      const bd = this.L[2][bc]; if (bd !== null) { let f = this.semi(bd + this.deg) + this.shift; this.bs.s = f; this.bs.e = 1; this.bs.a = 0; }
+      this.port.postMessage({ a: at[0], b: at[1], na: P[0], nb: P[1], ra: this.L[0][at[0]] === null, rb: this.L[1][at[1]] === null, c: bc, nc: C, rc: bd === null }); }
     process(i, o, p) {
-      const ck = i[0] && i[0][0], nt = i[1] && i[1][0], di = i[2] && i[2][0], OL = o[0][0], OR = o[0][1] || OL, G = o[1][0], sr = sampleRate, N = OL.length;
-      const root = p.root[0], drift = p.drift[0], open = p.open[0], choir = p.choir[0], tail = 0.05 * Math.pow(40, p.tail[0]), dt = N / sr; if (nt) this.shift = Math.round(nt[0] * 12);
+      const ck = i[0] && i[0][0], nt = i[1] && i[1][0], di = i[2] && i[2][0], nx = i[3] && i[3][0], OL = o[0][0], OR = o[0][1] || OL, G = o[1][0], OP = o[2][0], OG = o[3][0], sr = sampleRate, N = OL.length;
+      const root = p.root[0], drift = p.drift[0], choir = p.choir[0], deep = p.deep[0], ghost = p.ghost[0], halo = p.halo[0], dt = N / sr; if (nt) this.shift = Math.round(nt[0] * 12);
+      // wander: seven slow random walks lean on brightness, timbre, density, leaps, tail, sparks and balance
+      let open = p.open[0], tmb = p.tmb[0], nts = p.nts[0], leap = p.leap[0], tl = p.tail[0], spark = p.spark[0], bal = p.bal[0]; const wa = p.wander[0], one = (x, d) => Math.max(0, Math.min(1, x + d));
+      if (wa > 0.001) { for (let k = 0; k < 7; k++) { if (Math.random() < dt / (3 + k * 0.7)) this.wt[k] = Math.random() * 2 - 1; this.wn[k] += (this.wt[k] - this.wn[k]) * dt * 0.55; } const q = this.wn; open = one(open, q[0] * wa * 0.4); tmb = Math.max(0, Math.min(5, tmb + q[1] * wa * 2.2)); nts = one(nts, q[2] * wa * 0.5); leap = one(leap, q[3] * wa * 0.45); tl = one(tl, q[4] * wa * 0.4); spark = one(spark, q[5] * wa * 0.35); bal = one(bal, q[6] * wa * 0.4);
+        if ((this.wc += N) > sr * 0.06) { this.wc = 0; this.port.postMessage({ w: { open, tmb: tmb / 5, nts, leap, tail: tl, spark, bal } }); } this.wa = true; } else if (this.wa) { this.wa = false; this.port.postMessage({ w: null }); }
+      const tail = 0.05 * Math.pow(40, tl), bite = 4.8 * p.bite[0], rq = Math.pow(8, (0.5 - p.rez[0]) * 2), ar0 = 0.008 * Math.pow(1e-4, p.atk[0] - 0.5), gA = Math.min(1, 2 - 2 * bal) * 0.6, gB = Math.min(1, 2 * bal) * 0.5, z = { nts, leap, rests: p.rests[0], chg: p.chg[0], swing: p.swing[0] };
+      this.P[0] = Math.round(p.la[0]); this.P[1] = Math.round(p.lb[0]); this.C = Math.round(p.lc[0]); this.MV = Math.round(p.move[0]); this.mood = this.ORD[Math.round(p.color[0])];
+      const v0 = Math.min(5, Math.floor(tmb + 1e-4)), mixV = Math.max(0, tmb - v0) < 2e-4 ? 0 : tmb - v0, v1 = v0 + 1, w0 = Math.cos(mixV * Math.PI / 2), w1 = Math.sin(mixV * Math.PI / 2);
       // slow things, once per block
       this.pan += dt * 0.11; this.vw += dt * 0.13; const kE = Math.exp(-1 / (sr * tail)), kF = Math.exp(-1 / (sr * Math.min(0.5, tail * 0.45)));
       for (let l = 0; l < 2; l++) for (const v of this.v[l]) if (v.e > 1e-4) { v.dr += -v.dr * dt * 0.7 + this.g() * Math.sqrt(dt) * 1.1; const c = v.dr * drift * 13;
-          const f = root * Math.pow(2, (v.s + c / 100) / 12); v.i1 = Math.min(0.45, f / sr); v.i2 = Math.min(0.45, f * (l ? 2.003 : 1.0045) / sr);
-          const fc = Math.min(sr * 0.4, (l ? 260 : 130) * Math.pow(2, open * 5 + v.fe * v.vel * 2.4 + v.s / 24)); v.gg = Math.tan(Math.PI * fc / sr); }
+          const f = root * Math.pow(2, (v.s + c / 100) / 12); v.i1 = Math.min(0.45, f / sr); v.i2 = Math.min(0.45, f * this.ratio(l, v0) / sr); v.i3 = mixV ? Math.min(0.45, f * this.ratio(l, v1) / sr) : 0; v.d = Math.min(8000, 1 / v.i1);
+          const fc = Math.min(sr * 0.4, (l ? 260 : 130) * Math.pow(2, open * 5 + v.fe * v.vel * bite + v.s / 24)); v.gg = Math.tan(Math.PI * fc / sr); }
       const VW = [[300, 870, 2240], [570, 840, 2410], [730, 1090, 2440], [530, 1840, 2480]], vi = Math.floor(this.vw) % 4, vf = this.vw % 1, vs = vf * vf * (3 - 2 * vf), fo = [0, 1, 2].map(k => Math.tan(Math.PI * (VW[vi][k] * (1 - vs) + VW[(vi + 1) % 4][k] * vs) / sr));
       const cd = [0, 4, 8].map(d => this.semi(d + this.deg)); this.ch.forEach((v, k) => { const tg = cd[k % 3] + this.shift + (k === 5 ? 0 : 12) - (k === 0 ? 12 : 0); v.st += (tg - v.st) * dt * 2.2; v.dr += -v.dr * dt * 0.5 + this.g() * Math.sqrt(dt) * 0.8; v.vb += dt * (4.6 + k * 0.17);
         v.i = root * Math.pow(2, (v.st + (v.dr * (4 + drift * 14) + Math.sin(v.vb * 6.283) * 7) / 100) / 12) / sr; });
-      const pa = Math.sin(this.pan * 6.283) * 0.55, al = Math.sqrt(0.5 - pa / 2), ar = Math.sqrt(0.5 + pa / 2), bl = ar, br = al, swell = 0.75 + 0.25 * Math.sin(this.pan * 3.7);
+      const pa = Math.max(-1, Math.min(1, Math.sin(this.pan * 6.283) * (1.1 * p.wide[0]))), al = Math.sqrt(0.5 - pa / 2), ar = Math.sqrt(0.5 + pa / 2), bl = ar, br = al, swell = 0.75 + 0.25 * Math.sin(this.pan * 3.7), pwm = 0.17 * Math.sin((this.pw += dt * 0.37) * 6.283);
+      const bs = this.bs; { let f = root * Math.pow(2, (bs.s || 0) / 12) / 2; while (f < 34) f *= 2; while (f > 98) f /= 2; bs.i = f / sr; } const kB = Math.exp(-1 / (sr * (0.18 + Math.min(0.9, tail * 0.5)))), gS = Math.round(Math.max(0.35, Math.min(2.2, this.sd / sr * this.P[0])) * sr), wet = halo > 0.001 || this.he > 1e-5; let he = 0;
       const blep = (t, d) => t < d ? (t /= d, t + t - t * t - 1) : t > 1 - d ? (t = (t - 1) / d, t * t + t + t + 1) : 0;
+      // the six timbres; the knob slides from one to the next
+      const osc = (v, l, vo, P2, I2) => { let x;
+            if (vo === 1) { const w = v.w; let y, z; { let r = w - v.d + 0.5; if (r < 0) r += 8192; const a = r | 0, f = r - a; y = v.b[a & 8191] * (1 - f) + v.b[(a + 1) & 8191] * f; z = v.b[(a + 8191) & 8191] * (1 - f) + v.b[a & 8191] * f; }   // plucked string
+              x = (y + z) * 0.4985; if (v.ex > 0) { v.ex--; x = x * 0.3 + (Math.random() * 2 - 1) * 0.9; } v.b[w] = x; v.w = (w + 1) & 8191; x *= 1.7; }
+            else if (vo === 2) { const q = 6.2832 * v.p1; x = (Math.sin(q) + 0.55 * Math.sin(6.2832 * P2) + 0.32 * Math.sin(3 * q) + 0.2 * Math.sin(4 * q) + 0.12 * Math.sin(6 * q)) * 0.62; }   // little organ
+            else if (vo === 3) x = Math.sin(6.2832 * v.p1 + (0.3 + (l ? 1.6 : 3.4) * v.fe * v.fe * v.vel) * Math.sin(6.2832 * P2)) * 0.95;   // struck glass
+            else if (vo === 4) { const h1 = 0.3 + pwm, h = (v.p1 + 1 - h1) % 1, u = (P2 + 0.5) % 1; x = ((v.p1 < h1 ? 1 : -1) + blep(v.p1, v.i1) - blep(h, v.i1) + 1 - 2 * h1) * 0.5 + ((P2 < 0.5 ? 1 : -1) + blep(P2, I2) - blep(u, I2)) * 0.25; }   // reed
+            else if (vo === 5) { const r = 0.012, gg = Math.tan(Math.PI * Math.min(0.4, v.i1)), nz = (Math.random() * 2 - 1) * (0.5 + v.fe), hp = (nz - (r + gg) * v.n1 - v.n2) / (1 + gg * (gg + r)), bp = gg * hp + v.n1, lp = gg * bp + v.n2; v.n1 = gg * hp + bp; v.n2 = gg * bp + lp; x = Math.tanh(bp * Math.sqrt(r / Math.max(gg, 1e-4)) * 0.75) * 1.2; }   // breath tuned to the note
+            else if (!l) { const h = (P2 + 0.42) % 1; x = (2 * v.p1 - 1 - blep(v.p1, v.i1)) * 0.6 + ((P2 < 0.58 ? 1 : -1) + blep(P2, I2) - blep(h, I2)) * 0.35; }   // thick saw + pulse
+            else x = Math.sin(6.2832 * v.p1 + (0.4 + 2.2 * v.fe * v.vel) * Math.sin(6.2832 * P2)) * 0.9;   // glassy bell
+            return x; };
       for (let n = 0; n < N; n++) {
-        const c = (ck ? ck[n] : 0) > 0.5; if (c && !this.pc) this.step(n, drift); this.pc = c;
-        if (this.free && ++this.fc >= sr / 7.2) { this.fc = 0; this.step(n, drift); }
+        const c = (ck ? ck[n] : 0) > 0.5; if (c && !this.pc) this.step(n, drift, spark, z); this.pc = c;
+        if (this.free && ++this.fc >= sr / 7.2) { this.fc = 0; this.step(n, drift, spark, z); }
         const d = (di ? di[n] : 0) > 0.5; if (d && !this.pd) this.port.postMessage('dice'); this.pd = d;
+        const nn = (nx ? nx[n] : 0) > 0.5; if (nn && !this.pn) this.port.postMessage('next'); this.pn = nn;
         G[n] = this.fg > 0 ? (this.fg--, 1) : 0;
         for (let k = this.q.length - 1; k >= 0; k--) if (this.q[k].t <= this.t + n) { const e = this.q.splice(k, 1)[0]; let b = this.v[e.l][0]; for (const v of this.v[e.l]) if (v.e < b.e) b = v;
-            b.s = e.s; b.vel = e.vel; b.e = 1; b.fe = 1; b.a = 0; const f = root * Math.pow(2, e.s / 12); b.i1 = Math.min(0.45, f / sr); b.i2 = Math.min(0.45, f * (e.l ? 2.003 : 1.0045) / sr); b.gg = Math.tan(Math.PI * Math.min(sr * 0.4, (e.l ? 260 : 130) * Math.pow(2, open * 5 + e.vel * 2.4 + e.s / 24)) / sr); }
+            b.s = e.s; b.vel = e.vel; b.e = 1; b.fe = 1; b.a = 0; const f = root * Math.pow(2, e.s / 12); b.i1 = Math.min(0.45, f / sr); b.i2 = Math.min(0.45, f * this.ratio(e.l, v0) / sr); b.i3 = mixV ? Math.min(0.45, f * this.ratio(e.l, v1) / sr) : 0; b.d = Math.min(8000, 1 / b.i1); b.ex = Math.ceil(b.d);
+            this.hg = Math.round(sr * 0.02); this.nv = e.s / 12; this.port.postMessage({ n: e.l, s: e.s, v: e.vel }); b.gg = Math.tan(Math.PI * Math.min(sr * 0.4, (e.l ? 260 : 130) * Math.pow(2, open * 5 + e.vel * bite + e.s / 24)) / sr); }
         let A = 0, B = 0;
         for (let l = 0; l < 2; l++) for (const v of this.v[l]) { if (v.e <= 1e-4) continue;
-            v.p1 += v.i1; if (v.p1 >= 1) v.p1 -= 1; v.p2 += v.i2; if (v.p2 >= 1) v.p2 -= 1; let x;
-            if (!l) { const h = (v.p2 + 0.42) % 1; x = (2 * v.p1 - 1 - blep(v.p1, v.i1)) * 0.6 + ((v.p2 < 0.58 ? 1 : -1) + blep(v.p2, v.i2) - blep(h, v.i2)) * 0.35; }   // thick saw + pulse
-            else x = Math.sin(6.2832 * v.p1 + (0.4 + 2.2 * v.fe * v.vel) * Math.sin(6.2832 * v.p2)) * 0.9;   // glassy bell
-            const g = v.gg, R = l ? 1.2 : 0.55, hp = (x - (R + g) * v.x1 - v.x2) / (1 + g * (g + R)), bp = g * hp + v.x1, lp = g * bp + v.x2; v.x1 = g * hp + bp; v.x2 = g * bp + lp;
-            v.a += (1 - v.a) * 0.008; v.e *= kE; v.fe *= kF; const y = Math.tanh(lp * 1.3) * v.a * v.e * v.vel; if (l) B += y; else A += y; }
+            v.p1 += v.i1; if (v.p1 >= 1) v.p1 -= 1; const ph = v.ph; ph[v0] += v.i2; if (ph[v0] >= 1) ph[v0] -= 1; let x = osc(v, l, v0, ph[v0], v.i2);
+            if (mixV) { ph[v1] += v.i3; if (ph[v1] >= 1) ph[v1] -= 1; x = x * w0 + osc(v, l, v1, ph[v1], v.i3) * w1; }
+            const g = v.gg, R = (l ? 1.2 : 0.55) * rq, hp = (x - (R + g) * v.x1 - v.x2) / (1 + g * (g + R)), bp = g * hp + v.x1, lp = g * bp + v.x2; v.x1 = g * hp + bp; v.x2 = g * bp + lp;
+            v.a += (1 - v.a) * ar0; v.e *= kE; v.fe *= kF; const y = Math.tanh(lp * 1.3) * v.a * v.e * v.vel; if (l) B += y; else A += y; }
         let cl = 0, cr = 0;
         if (choir > 0.001) { let sl = 0, sR = 0; for (let k = 0; k < 6; k++) { const v = this.ch[k]; v.p += v.i; if (v.p >= 1) v.p -= 1; const y = 2 * v.p - 1 - blep(v.p, v.i); if (k & 1) sR += y; else sl += y; }
           for (let k = 0; k < 6; k++) { const F = this.fm[k], g = fo[k % 3], R = 0.13, x = k < 3 ? sl : sR, hp = (x - (R + g) * F.a - F.b) / (1 + g * (g + R)), bp = g * hp + F.a, lp = g * bp + F.b; F.a = g * hp + bp; F.b = g * bp + lp; const y = bp * R * [1, 0.7, 0.35][k % 3]; if (k < 3) cl += y; else cr += y; } }
-        const cg = choir * swell * 0.55, a = A * 0.6, b = B * 0.5;
-        OL[n] = Math.tanh(a * al + b * bl + (cl + cr * 0.35) * cg); OR[n] = Math.tanh(a * ar + b * br + (cr + cl * 0.35) * cg); }
+        const cg = choir * swell * 0.55, a = A * gA, b = B * gB;
+        let L = a * al + b * bl + (cl + cr * 0.35) * cg, R = a * ar + b * br + (cr + cl * 0.35) * cg;
+        OG[n] = this.hg > 0 ? (this.hg--, 1) : 0; OP[n] = this.nv;
+        // ghost: the last seconds played backwards, at normal, half or double speed, in two overlapping pieces
+        const gw = this.gw, gb = this.gb; gb[gw] = (L + R) * 0.5;
+        if (ghost > 0.001) { let g0 = 0, g1 = 0; for (let k = 0; k < 2; k++) { const h = this.hd[k]; if (h.a >= h.S) { h.S = h.off ? Math.round(gS / 2) : gS; h.off = 0; h.s = gw; h.a = 0; h.r = [1, 1, 0.5, 2][Math.floor(Math.random() * 4)]; }
+              const r = h.s - h.a * h.r + 262144, q = Math.floor(r), f = r - q, wn = Math.sin(Math.PI * h.a / h.S), y = (gb[q & 262143] * (1 - f) + gb[(q + 1) & 262143] * f) * wn * wn; h.a++; if (k) g1 += y; else g0 += y; }
+          this.gl[0] += (g0 - this.gl[0]) * 0.35; this.gl[1] += (g1 - this.gl[1]) * 0.35; L += (this.gl[0] + 0.3 * this.gl[1]) * ghost * 1.3; R += (this.gl[1] + 0.3 * this.gl[0]) * ghost * 1.3; }
+        this.gw = (gw + 1) & 262143;
+        // halo: an endless room; what comes out goes back in an octave higher
+        if (wet) { const fw = this.fw, z = this.fz, x = this.fx; let sum = 0, l = 0, r = 0; for (let k = 0; k < 8; k++) { const y = this.fb[k][(fw - this.fl[k]) & 16383]; z[k] += (y - z[k]) * 0.42; x[k] = z[k]; sum += x[k]; if (k & 1) r += y; else l += y; }
+          const mo = (l + r) * 0.25, W = this.sW, sb = this.sb; sb[fw] = mo; this.sp = (this.sp + 1) % W; let sh = 0; for (let k = 0; k < 2; k++) { const ph = (this.sp + k * W / 2) % W, wn = Math.sin(Math.PI * ph / W); sh += sb[(fw - Math.floor(W - ph)) & 16383] * wn * wn; }
+          const inp = (L + R) * 0.22 * (halo > 0.001 ? 1 : 0) + Math.tanh(sh) * 0.2 + 1e-18; sum *= 0.25; for (let k = 0; k < 8; k++) this.fb[k][fw] = (x[k] - sum) * 0.93 + (k & 2 ? -inp : inp);
+          this.fw = (fw + 1) & 16383; he += Math.abs(mo); L += l * halo * 0.6; R += r * halo * 0.6; }
+        if (deep > 0.001 && bs.e > 1e-4) { bs.p += bs.i; if (bs.p >= 1) bs.p -= 1; bs.a += (1 - bs.a) * 0.004; bs.e *= kB; const y = Math.sin(6.2832 * bs.p) + (2 * bs.p - 1 - blep(bs.p, bs.i)) * 0.45; bs.lp += (y - bs.lp) * Math.min(0.9, bs.i * (14 + 40 * bs.e * (0.4 + open))); const u = Math.tanh(bs.lp * 1.5) * bs.e * bs.a * deep * 0.75; L += u; R += u; }
+        OL[n] = Math.tanh(L); OR[n] = Math.tanh(R); }
+      this.he = he / N;
       this.t += N; return this.alive;
     }
   });
@@ -677,7 +750,7 @@ function tapper(c, dest, idx = 0) { const k = c.createConstantSource(); k.offset
 const C = { blue: '#2f7bff', green: '#22c865', white: '#f2f2f2', orange: '#ff5a1f', yellow: '#ffd23f', cyan: '#46d3e6',
   pink: '#ff7aa8', purple: '#2f7bff', red: '#ff5a1f', dim: '#262626', bg: '#000' };
 const E = [C.blue, C.green, C.white, C.orange];
-const pcol = (t, id) => { const T = TH[D[t].th], i = (D[t].enc || []).indexOf(id); return i < 0 ? '#9aa0a8' : T.E[i]; };
+const pcol = (t, id) => { const gr = D[t].rows?.flat().find(g => g[2].includes(id)); if (gr) return TH[D[t].th].E[gr[1]]; const T = TH[D[t].th], i = (D[t].enc || []).indexOf(id); return i < 0 ? '#9aa0a8' : T.E[i % T.E.length]; };
 const KCOL = { audio: '#ededeb', cv: '#9aa0a8', gate: '#9aa0a8' };
 const ROWC = [C.orange, C.yellow, C.cyan];   // kick, snare, hat — the grid rows use the drums' own colors
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
@@ -1834,16 +1907,17 @@ function renderObj(m) {
   cv.width = d.w * dpr; cv.height = d.h * dpr; cv.style.width = d.w + 'px'; cv.style.height = d.h + 'px';
   m.g = cv.getContext('2d'); m.g.scale(dpr, dpr); mid.append(cv);
   renderOpts(m, mid);
-  for (const id of Object.keys(d.opts || {})) { const p = ins.find(q => q.p === id); if (p) m.optb[id][0].parentElement.prepend(jackEl0(m, p, 'in'));
+  for (const id of Object.keys(d.opts || {})) { const p = ins.find(q => q.p === id); if (p) m.optb[id][0].parentElement.prepend(jackEl0(m, p, 'in'), ...(d.optLbl?.[id] ? [h('span', 'ol', d.optLbl[id])] : []));
     const ri = d.rowIn?.[id] && ins.find(q => q.id === d.rowIn[id]);
     if (ri) { const row = m.optb[id][0].parentElement; row.classList.add('ri'); row.prepend(jackEl0(m, ri, 'in'), h('span', 'pl', INL[ri.id] || ri.id)); } }
-  if (d.enc) { const row = h('div', 'encs'); m.enc = {};
-    d.enc.forEach((id, i) => { const col = h('div', 'kc'), top = h('div', 'kr'), c = T.E[i], p = ins.find(q => q.p === id);
+  if (d.enc) { m.enc = {}; m.kv = {};
+    const knob = (row, id, c, val) => { const col = h('div', 'kc'), top = h('div', 'kr'), p = ins.find(q => q.p === id);
       if (p) top.append(jackEl0(m, p, 'in'));
       const e = h('div', 'enc', '<b></b>'); e.dataset.p = id; e.style.setProperty('--c', c); e.style.setProperty('--tk', lumDark(c) ? '#fff' : '#000');
       e.title = (LBL[id] || id) + ' — drag up/down, double-click resets'; m.enc[id] = e;
-      top.append(e); col.append(top, h('span', 'kl', LBL[id] || id)); row.append(col); });
-    mid.append(row); }
+      top.append(e); col.append(top, h('span', 'kl', LBL[id] || id)); if (val) col.append(m.kv[id] = h('span', 'kv')); row.append(col); };
+    if (d.rows) for (const groups of d.rows) { const row = h('div', 'encs grp'); for (const [name, ci, ids] of groups) { row.append(h('span', 'ol', name)); for (const id of ids) knob(row, id, T.E[ci], true); } mid.append(row); }
+    else { const row = h('div', 'encs'); d.enc.forEach((id, i) => knob(row, id, T.E[i % T.E.length])); mid.append(row); } }
   // mixer strips: input, channel number, level knob, pan knob — one row per channel
   if (d.strips) { const box = h('div', 'strips'); m.enc ||= {}; m.strip = []; m.ms = {};
     for (let k = 1; k <= d.strips; k++) { const row = h('div', 'strip'), pin = ins.find(q => q.id === 'in' + k);
@@ -1901,6 +1975,7 @@ function showVal(m, id) {
 
 /* modules & cables */
 function addObj(type, x, y, v, id) {
+  if (D[type].upgrade) v = D[type].upgrade(v);
   const m = { id: id || 'o' + nid++, type, x: Math.round(x), y: Math.round(y), v: Object.assign(defaults(type), structuredClone(v || {})) };
   if (type === 'steps' && m.v.on.length < 16) { const o = m.v.on; m.v.on = [...o, ...o];
     for (let k = 8; k < 16; k++) if (v?.['s' + k] == null) m.v['s' + k] = m.v['s' + (k - 8)]; }
@@ -2199,33 +2274,152 @@ D.grains = { name: 'Grains — chops the sound into tiny pieces and sprays them 
     g.globalAlpha = 1; },
   press: m => ({ move: (dx, dy) => { nudge(m, 'size', dx / 200); nudge(m, 'dens', -dy / 150); } }) };
 /* ---------------- weave ---------------- */
-Object.assign(LBL, { root: 'pitch', drift: 'drift', open: 'bright', choir: 'choir', tail: 'tail' }); OUTL.first = 'first';
+Object.assign(LBL, { root: 'pitch', drift: 'drift', open: 'bright', choir: 'choir', tail: 'tail', deep: 'bass', spark: 'sparks', ghost: 'ghost', halo: 'halo' }); OUTL.first = 'first'; INL.next = 'next scene';
 function randWeave(m) { flash(m, 'dice'); m.v.seed = Math.floor(Math.random() * 1e9); m.A?.w.port.postMessage({ seed: m.v.seed }); save(); }
 // no beat plugged in: it runs on its own clock
 function syncWeave(m) { const free = !cables.some(c => c.t[0] === m.id && c.t[1] === 'clock'); if (m.A && free !== m.free) { m.free = free; m.A.w.port.postMessage({ free }); } }
-const PAIRS = [[7, 5], [5, 3], [7, 8], [7, 4]];
-D.weave = { name: 'Weave — two crooked melodies of different lengths, a hand that drags, and a ghost choir · drag ↔ bright, ↕ drift', w: 200, h: 118, cls: 'xy',
-  params: { root: { min: 40, max: 440, v: 110, exp: 1, u: 'Hz' }, drift: { min: 0, max: 1, v: 0.4, ...pct }, open: { min: 0, max: 1, v: 0.45, ...pct }, choir: { min: 0, max: 1, v: 0.4, ...pct }, tail: { min: 0, max: 1, v: 0.35, ...pct },
-    pair: { o: 4, v: 0 }, mood: { o: 4, v: 0 } },
-  init: v => { v.seed = 7; },
-  pin: ['root', 'drift', 'open', 'choir', 'tail', 'pair', 'mood'], enc: ['root', 'drift', 'open', 'choir', 'tail'],
-  opts: { pair: ['7 : 5', '5 : 3', '7 : 8', '7 : 4'], mood: ['dusk', 'fog', 'glow', 'dread'] }, optCls: { pair: 'four', mood: 'four' },
-  ins: [{ id: 'clock', k: 'gate' }, { id: 'notes', k: 'cv' }, { id: 'dice', k: 'gate' }], outs: [{ id: 'out', k: 'audio' }, { id: 'first', k: 'gate' }],
-  build(c, m) { const w = new AudioWorkletNode(c, 'nr-weave', { numberOfInputs: 3, numberOfOutputs: 2, outputChannelCount: [2, 1], channelCount: 1, channelCountMode: 'explicit' }), an = meter(c, w);
-    w.port.postMessage({ seed: m.v.seed }); m.free = null; queueMicrotask(() => syncWeave(m));
-    w.port.onmessage = e => { if (e.data === 'dice') return randWeave(m); m.wv = e.data; (m.tr ||= []).push(e.data); if (m.tr.length > 36) m.tr.shift(); m.wt = performance.now(); };
-    return { nodes: [w, an], w, an, ins: { clock: [w, 0], notes: [w, 1], dice: [w, 2] }, outs: { out: [w, 0], first: [w, 1] }, params: P(w, ['root', 'drift', 'open', 'choir', 'tail']),
-      set: { pair: i => { w.port.postMessage({ pair: i }); m.tr = []; }, mood: i => w.port.postMessage({ mood: i }) } }; },
-  // two rings, one dot per step; every hit ties the two current dots together, and the threads draw the whole pattern
+// the old switches of the tile, needed to read patches saved with them
+const PAIRS = [[7, 5], [5, 3], [7, 8], [7, 4], [3, 4], [5, 8], [9, 7], [11, 8]], TRIS = [9, 7, 5, 9, 7, 6, 5, 4];
+const MOODS = ['dread', 'ember', 'salt', 'ash', 'fog', 'dusk', 'sun', 'glow'], TIMBRES = ['saws', 'strings', 'organ', 'glass', 'reed', 'air'];   // moods from dark to light
+// every mood has its own two lights
+const TINT = [['#ff2430', '#8f1d24'], ['#ff6a00', '#ff2e63'], ['#7fdcff', '#4f7cff'], ['#d9d4cb', '#8d8a85'], ['#9fb4c7', '#f2f5f7'], ['#ff4f1f', '#ffc2a8'], ['#ffe08a', '#ff9d2e'], ['#ffc531', '#ff7a3c']];
+// a scene sets everything except the pitch, so it fits whatever else is playing. 0 = your own settings, kept when you leave them
+const WK = ['la', 'lb', 'nts', 'leap', 'rests', 'chg', 'color', 'move', 'choir', 'deep', 'lc', 'tmb', 'open', 'bite', 'rez', 'atk', 'tail', 'bal', 'drift', 'swing', 'spark', 'wander', 'wide', 'ghost', 'halo'], WO = ['view'];
+const weaveScene = (seed, view, v) => ({ seed, view, ...Object.fromEntries(WK.map((k, i) => [k, v[i]])) });
+//            melody: low, high, notes, leaps, pauses, change | harmony: mood, chords, choir, bass, bass steps | sound: timbre, bright, bite, ring, attack, tail, low-high | feel: drift, swing, sparks, wander | space: width, ghost, halo
+const SCENES = [null,
+  weaveScene(7, 1, [7, 5, 0.5, 0.5, 0.12, 0.15, 5, 4, 0.45, 0.55, 9, 0.2, 0.5, 0.55, 0.5, 0.5, 0.4, 0.5, 0.5, 0.1, 0.12, 0.35, 0.6, 0.2, 0.25]),   // crooked
+  weaveScene(21, 3, [5, 3, 0.35, 0.4, 0.25, 0.1, 4, 3, 0.85, 0.35, 7, 2, 0.4, 0.35, 0.4, 0.72, 0.75, 0.45, 0.35, 0, 0, 0.3, 0.7, 0.15, 0.75]),   // chapel
+  weaveScene(140, 6, [5, 8, 0.62, 0.8, 0.2, 0.4, 2, 4, 0.12, 0.25, 6, 1, 0.72, 0.5, 0.55, 0.35, 0.5, 0.65, 0.55, 0.25, 0.45, 0.5, 0.9, 0.2, 0.45]),   // rain
+  weaveScene(303, 5, [9, 7, 0.8, 0.25, 0.05, 0.7, 0, 8, 0.1, 0.85, 5, 4, 0.42, 0.85, 0.8, 0.3, 0.16, 0.4, 0.05, 0, 0.6, 0.45, 0.4, 0.1, 0.1]),   // machine
+  weaveScene(12, 4, [3, 4, 0.4, 0.35, 0.15, 0.12, 6, 4, 0.35, 0.3, 7, 3, 0.4, 0.3, 0.4, 0.5, 0.65, 0.6, 0.45, 0.35, 0.05, 0.25, 0.55, 0.1, 0.5]),   // lullaby
+  weaveScene(909, 2, [11, 8, 0.9, 0.75, 0.1, 0.8, 1, 2, 0.3, 0.5, 4, 0.5, 0.65, 0.7, 0.6, 0.4, 0.25, 0.55, 0.7, 0, 0.9, 0.7, 1, 0.35, 0.3]),   // swarm
+  weaveScene(66, 4, [7, 8, 0.35, 0.5, 0.35, 0.15, 3, 2, 0.5, 0.4, 5, 5, 0.6, 0.4, 0.6, 0.8, 0.6, 0.5, 0.8, 0, 0.1, 0.6, 0.8, 0.45, 0.6]),   // breath
+  weaveScene(404, 3, [7, 4, 0.38, 0.45, 0.2, 0.35, 4, 3, 0.6, 0.6, 9, 3.3, 0.25, 0.45, 0.7, 0.62, 0.7, 0.35, 0.9, 0.15, 0.15, 0.45, 0.7, 0.6, 0.7]),   // sunken
+  weaveScene(1313, 0, [7, 5, 0.3, 0.65, 0.4, 0.2, 2, 4, 0.25, 0.2, 9, 1.3, 0.5, 0.4, 0.5, 0.45, 0.6, 0.6, 0.65, 0.2, 0.2, 0.5, 0.85, 1, 0.55]),   // ghosts
+  weaveScene(88, 6, [5, 8, 0.6, 0.6, 0.1, 0.35, 7, 4, 0.7, 0.5, 6, 2.4, 0.7, 0.5, 0.4, 0.55, 0.5, 0.5, 0.3, 0.15, 0.25, 0.5, 0.75, 0.2, 0.65]),   // sunrise
+  weaveScene(666, 5, [11, 8, 0.75, 0.9, 0.2, 1, 0, 1, 0.8, 1, 4, 0.7, 0.55, 0.9, 0.85, 0.4, 0.45, 0.45, 1, 0.1, 0.7, 1, 1, 0.7, 0.45])];   // collapse
+const weaveKeep = m => ({ seed: m.v.seed, ...Object.fromEntries([...WK, ...WO].map(k => [k, m.v[k]])) });
+// a patch from the time of the switches: every switch becomes the knob positions that sound exactly the same
+function weaveUpgrade(v) { if (!v || v.la != null || (v.pair == null && v.mood == null && v.voice == null)) return v; const [la, lb] = PAIRS[v.pair || 0], q = { ...v, la, lb, lc: TRIS[v.pair || 0], color: MOODS.indexOf(['dusk', 'fog', 'glow', 'dread', 'sun', 'ash', 'ember', 'salt'][v.mood || 0]), tmb: v.voice || 0, chg: [0, 0.2, 0.5, 1][v.life || 0] };
+  for (const k of ['pair', 'mood', 'voice', 'life']) delete q[k]; if (v.own) q.own = weaveUpgrade(v.own); return q; }
+const WCAB = { 'k:pair': 'k:la', 'k:mood': 'k:color', 'k:voice': 'k:tmb', 'k:life': 'k:chg' };
+// buttons switch at once, knobs glide there in under a second
+const weaveRound = (k, v) => D.weave.params[k].step ? Math.round(v) : v;
+function weaveTo(m, S) { clearInterval(m.gl); if (S.seed != null) { m.v.seed = S.seed; m.A?.w.port.postMessage({ seed: S.seed }); } for (const k of WO) if (S[k] != null && S[k] !== m.v[k]) setVal(m, k, S[k]);
+  const from = Object.fromEntries(WK.map(k => [k, m.v[k]])), t0 = performance.now(); m.gl = setInterval(() => { if (M.get(m.id) !== m) return clearInterval(m.gl); const x = clamp((performance.now() - t0) / 800), e = x * x * (3 - 2 * x);
+    for (const k of WK) if (S[k] != null && m.held !== k) setVal(m, k, x < 1 ? weaveRound(k, lerp(from[k], S[k], e)) : S[k]); if (x >= 1) clearInterval(m.gl); }, 40); save(); }
+function goScene(m, i, byCable) { const was = m.sc ?? m.v.scene; if (!was && i) m.v.own = weaveKeep(m); m.sc = i; if (!byCable) setVal(m, 'scene', i); const S = i ? SCENES[i] : was ? m.v.own : null; if (S) weaveTo(m, S); }
+function surprise(m) { const R = Math.random, pick = n => Math.floor(R() * n), back = { sc: m.sc ?? m.v.scene, s: weaveKeep(m) }; if (!(m.sc ?? m.v.scene)) m.v.own = weaveKeep(m);
+  m.sc = 0; setVal(m, 'scene', 0); const near = (c, w) => clamp(c + (R() + R() - 1) * w);
+  weaveTo(m, { seed: pick(1e9), view: pick(7), la: 3 + pick(10), lb: 3 + pick(10), lc: 3 + pick(9), nts: near(0.55, 0.4), leap: near(0.5, 0.5), rests: R() * 0.4, chg: R() * R(), color: pick(8), move: 1 + pick(6), choir: R() * 0.8, deep: R() * 0.9, tmb: R() * 5, open: near(0.5, 0.3), bite: near(0.5, 0.5), rez: near(0.5, 0.4), atk: near(0.5, 0.35), tail: near(0.45, 0.35), bal: near(0.5, 0.25),
+    drift: R() * 0.9, swing: R() < 0.5 ? 0 : R() * 0.6, spark: R() * R(), wander: R(), wide: near(0.65, 0.35), ghost: R() * 0.6, halo: R() * 0.7 });
+  showToast('Something new', () => { if (M.get(m.id) !== m) return; m.sc = back.sc; setVal(m, 'scene', back.sc); weaveTo(m, back.s); }); }
+function weaveMsg(m, e) { if (e === 'dice') return randWeave(m); if (e === 'next') return goScene(m, (m.sc ?? m.v.scene) % (SCENES.length - 1) + 1);
+  // wander turns the knobs by itself, and they are seen turning (a knob with a cable already shows its cable)
+  if ('w' in e) { for (const k of ['open', 'tmb', 'nts', 'leap', 'tail', 'spark', 'bal']) if (!m.A?.map[k]) { if (e.w) (m.live ||= {})[k] = e.w[k]; else delete m.live?.[k]; } return; }
+  const now = performance.now(); if ('n' in e) { (m.ev ||= []).push({ l: e.n, s: e.s, v: e.v, t: now, r: Math.random() }); if (m.ev.length > 90) m.ev.shift(); return; }
+  m.wv = e; (m.tr ||= []).push(e); if (m.tr.length > 36) m.tr.shift(); m.wt = now; if (!e.rc) (m.bt = now); m.sn = (m.sn || 0) + 1; }
+
+/* the pictures. All of them are drawn from what is really being played: step, note, loudness, spectrum */
+const VIEWS = ['threads', 'knot', 'loom', 'ridges', 'bloom', 'tunnel', 'sky'];
+const mixc = (a, b, t) => { const h = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)), p = h(a), q = h(b); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * t)).join()})`; };
+// a picture must never be able to stop the rack: if one fails it is reported once and skipped
+function weaveArt(g, m, W, H, now, st) { g.save(); try { weavePaint(g, m, W, H, now, st); } catch (e) { if (!st.bad) { st.bad = true; console.error('weave picture', e); } g.restore(); } g.restore(); }
+function weavePaint(g, m, W, H, now, st) {
+  const t = now / 1000, na = Math.round(iv(m, 'la')), nb = Math.round(iv(m, 'lb')), nc = Math.round(iv(m, 'lc')), [c1, c2] = TINT[Math.round(iv(m, 'color'))], view = iv(m, 'view'), dr = iv(m, 'drift'), s = m.wv, cx = W / 2, cy = H / 2, U = Math.min(W / 1.75, H) / 100;
+  if (st.lvT !== now) { st.lvT = now; st.lv = (st.lv || 0) * 0.8 + clamp(rms(m.A?.an) * 4) * 0.2; } const lv = st.lv, age = x => (now - (x ?? -1e9)) / 1000, pop = Math.exp(-age(m.wt) / 0.16), bass = iv(m, 'deep') * Math.exp(-age(m.bt) / 0.35), ev = m.ev || [];
+  if (st.view !== view || st.W !== W || st.H !== H) { Object.assign(st, { view, W, H, tc: null, rows: null, fd: null }); }
+  g.save(); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
+  // the feeling of a bass note: the whole ground lights up a little
+  if (bass > 0.02) { const q = g.createRadialGradient(cx, cy, 0, cx, cy, W * 0.55); q.addColorStop(0, c1); q.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = bass * 0.22; g.fillStyle = q; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+  if (view === 0) {   // three rings, a dot per step; every step ties the current dots together
+    const at = (r, i, n, d) => { const a = (i / n - 0.25) * 2 * Math.PI + d * t * 0.12, w = 1 + dr * 0.09 * Math.sin(t * 0.9 + i * 2.1 + r); return [cx + Math.cos(a) * r * U * w * 1.7, cy + Math.sin(a) * r * U * w]; };
+    const RA = 44, RB = 27, RC = 12, tr = (m.tr?.length ? m.tr : Array.from({ length: 35 }, (_, i) => ({ a: i % na, b: i % nb, c: i % nc, na, nb }))).filter(e => e.na === na && e.nb === nb);
+    tr.forEach((e, i) => { const [x, y] = at(RA, e.a, na, 1), [u, v] = at(RB, e.b, nb, -1), [p, q] = at(RC, e.c ?? 0, nc, 1.7), k = (i + 1) / tr.length; g.globalAlpha = 0.1 + 0.85 * k * k; g.strokeStyle = i % 3 ? c1 : '#fff'; g.lineWidth = U * (0.35 + k * 0.7);
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(cx + (y - cy) * (0.5 + lv), cy - (x - cx) * 0.35, u, v); g.quadraticCurveTo(cx - (v - cy) * 0.8, cy + (u - cx) * 0.5, p, q); g.stroke(); });
+    for (const e of ev) { const k = (now - e.t) / 900; if (k > 1) continue; g.globalAlpha = (1 - k) * 0.7 * e.v; g.strokeStyle = e.l ? c2 : c1; g.lineWidth = U * 0.6; const r = (e.l ? RB : RA) * U * (1 + k * 0.5); g.beginPath(); g.ellipse(cx, cy, r * 1.7, r, 0, 0, 7); g.stroke(); }
+    g.globalAlpha = 1; for (const [R, n, d, cur, z] of [[RA, na, 1, s?.a, 2.1], [RB, nb, -1, s?.b, 1.7], [RC, nc, 1.7, s?.c, 1.3]]) for (let i = 0; i < n; i++) { const on = cur === i; disc(g, ...at(R, i, n, d), U * (on ? z * (1.3 + pop) : z), on ? '#fff' : c1); }
+  } else if (view === 1) {   // a torus knot: it winds exactly na times one way and nb times the other, so the rhythm is its shape
+    const N = 360, ry = t * 0.25, rx = 0.9 + Math.sin(t * 0.17) * 0.35, sz = U * 24 * (1 + lv * 0.15), P = u => { const w = 0.42 + 0.05 * Math.sin(t + u * 3) * dr, r = 1 + w * Math.cos(na * u), x = r * Math.cos(nb * u), y = r * Math.sin(nb * u), z = w * Math.sin(na * u) * 1.15; const X = x * Math.cos(ry) + z * Math.sin(ry), Z = -x * Math.sin(ry) + z * Math.cos(ry), Y = y * Math.cos(rx) - Z * Math.sin(rx), Q = y * Math.sin(rx) + Z * Math.cos(rx), k = 3.4 / (3.4 - Q); return [cx + X * sz * k * 1.25, cy + Y * sz * k, Q]; };
+    const pts = Array.from({ length: N + 1 }, (_, i) => P(i / N * 2 * Math.PI)), seg = Array.from({ length: N }, (_, i) => i).sort((a, b) => pts[a][2] - pts[b][2]), n = na * nb, head = ((((m.sn || 0) - 1 + clamp(age(m.wt) / 0.14)) % n) + n) % n / n;
+    for (const i of seg) { const a = pts[i], b = pts[i + 1], z = clamp((a[2] + 1.5) / 3), f = ((head - i / N) % 1 + 1) % 1, tail = Math.exp(-f * 9); g.strokeStyle = '#000'; g.globalAlpha = 1; g.lineWidth = U * (2.2 + z * 3.2); g.lineCap = 'butt'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      g.strokeStyle = tail > 0.25 ? '#fff' : mixc(c1, c2, 0.5 + 0.5 * Math.sin(i / N * 12.57)); g.globalAlpha = 0.18 + 0.6 * z + 0.4 * tail; g.lineWidth = U * (0.7 + z * 1.3 + tail * 1.4); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+    g.globalAlpha = 1; for (const e of ev) { const k = (now - e.t) / 700; if (k > 1) continue; const q = P(((e.s * 0.137 + e.l * 0.5 + e.r * 0.05) % 1) * 2 * Math.PI); g.globalAlpha = 1 - k; g.strokeStyle = e.l ? c2 : '#fff'; g.lineWidth = U * 0.6; g.beginPath(); g.arc(q[0], q[1], U * (2 + k * 11) * e.v, 0, 7); g.stroke(); }
+    if (m.wt) { const q = P(head * 2 * Math.PI); disc(g, q[0], q[1], U * (2.6 + 2 * pop), '#fff'); }
+  } else if (view === 2) {   // a loom: notes are threads, passing over and under the warp as they travel left
+    const n = 34, span = 5200, hot = Math.floor((m.sn || 0) % n); for (let i = 0; i < n; i++) { const x = (i + 0.5) / n * W; g.globalAlpha = 0.28; g.strokeStyle = '#fff'; g.lineWidth = U * 0.45; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + Math.sin(t * 0.8 + i * 0.5) * U * 3 * dr, cy, x, H); g.stroke(); }
+    const life = 700 + 2600 * iv(m, 'tail'); for (const e of ev) { const a = now - e.t; if (a > span + life) continue; const x1 = W * (1 - Math.max(0, a - life) / span * 1.0), x0 = W * (1 - a / span * 1.0) - 0, y = H * (0.9 - clamp((e.s + 14) / 58) * 0.8); g.strokeStyle = e.l ? c2 : c1; g.lineCap = 'butt';
+      const cw = W / n; for (let i = Math.max(0, Math.floor(x0 / cw)); i <= Math.min(n - 1, Math.floor(x1 / cw)); i++) { const over = (i + Math.round(e.s) + e.l) % 2, xa = Math.max(x0, i * cw), xb = Math.min(x1, (i + 1) * cw); if (xb <= xa) continue; const f = 1 - clamp((x1 - xa) / W * 0.6); g.globalAlpha = (over ? 1 : 0.4) * f * (0.45 + 0.55 * e.v); g.lineWidth = U * (over ? 3.4 : 2) * e.v; const w = q => y + Math.sin(q / W * 9 + t * 1.3 + e.r * 6) * U * 2.4 * dr; g.beginPath(); g.moveTo(xa, w(xa)); g.lineTo(xb + 0.5, w(xb)); g.stroke(); }
+      if (a < 260) { g.globalAlpha = 1 - a / 260; disc(g, W - U * 3, y, U * (3 + 5 * e.v), '#fff'); } }
+    g.globalAlpha = 0.9; g.fillStyle = c1; g.fillRect((hot + 0.5) / n * W - U * 0.4, H - U * 3, U * 0.8, U * 3);
+  } else if (view === 3) {   // ridges: the spectrum of the last seconds, the newest in front
+    const R = 24, K = 72; if (!st.rows) { st.rows = Array.from({ length: R }, (_, r) => Array.from({ length: K }, (_, k) => 0.05 * Math.abs(Math.sin(k * 0.7 + r)))); st.rt = 0; st.fd = new Uint8Array(1024); }
+    if (now - st.rt > 70) { st.rt = now; const row = Array(K).fill(0); if (m.A?.sp) { m.A.sp.getByteFrequencyData(st.fd); for (let k = 0; k < K; k++) { const u = k / (K - 1) * 2 - 1, x = Math.abs(u), q = 2.5 + Math.pow(x, 1.6) * (u < 0 ? 150 : 190), i = Math.floor(q), f = q - i; row[k] = Math.pow((st.fd[i] * (1 - f) + st.fd[i + 1] * f) / 255, 2.6) * 1.15 * (1 - Math.pow(x, 6)); } } st.rows.push(row.map((v, k) => (v * 4 + (row[k - 1] ?? v) + (row[k + 1] ?? v)) / 6)); st.rows.shift(); }
+    const sl = clamp((now - st.rt) / 70); st.rows.forEach((row, r) => { const d = (r + 1 - sl) / R, y = H * (0.3 + 0.64 * d * d), w = W * (0.42 + 0.56 * d), x0 = cx - w / 2; g.beginPath(); row.forEach((v, k) => { const x = x0 + k / (K - 1) * w, q = y - v * H * 0.42 * (0.35 + 0.65 * d) - Math.sin(k * 0.35 + t + r * 0.4) * U * 0.5 * dr; k ? g.lineTo(x, q) : g.moveTo(x, q); });
+      g.globalAlpha = 1; g.save(); g.lineTo(x0 + w, y + U * 5); g.lineTo(x0, y + U * 5); g.closePath(); g.fillStyle = '#000'; g.fill(); g.restore(); g.beginPath(); row.forEach((v, k) => { const x = x0 + k / (K - 1) * w, q = y - v * H * 0.42 * (0.35 + 0.65 * d) - Math.sin(k * 0.35 + t + r * 0.4) * U * 0.5 * dr; k ? g.lineTo(x, q) : g.moveTo(x, q); }); g.globalAlpha = 0.15 + 0.85 * d; g.strokeStyle = r === R - 1 ? '#fff' : mixc(c1, c2, 1 - d); g.lineWidth = U * (0.4 + 0.8 * d); g.stroke(); });
+  } else if (view === 4) {   // bloom: a flower with the petals of both rhythms, drawn by light that fades slowly
+    if (!st.tc) { const c = st.tc = document.createElement('canvas'), k = Math.min(2, devicePixelRatio || 1); c.width = W * k; c.height = H * k; st.tg = c.getContext('2d'); st.tg.scale(k, k); st.ph = 0; }
+    const q = st.tg, dt = clamp((now - (st.pt || now)) / 1000, 0, 0.1); st.pt = now; st.fd = (st.fd || 0) + dt;
+    // the light fades in fewer, bigger steps: tiny ones round to nothing and leave a grey haze
+    if (st.fd > 0.1) { q.globalCompositeOperation = 'destination-out'; q.globalAlpha = 1; q.fillStyle = `rgba(0,0,0,${1 - Math.exp(-st.fd * 0.75)})`; q.fillRect(0, 0, W, H); st.fd = 0; } q.globalCompositeOperation = 'lighter'; q.lineCap = 'butt'; q.lineJoin = 'round';
+    const A = a => { const k = na / nb, r = (0.55 + 0.33 * Math.sin(k * a + t * 0.05) + 0.12 * Math.sin(nc * a / 3)) * (1 + lv * 0.25) * U * 44; return [cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r]; }, go = (0.9 + lv * 3 + pop * 1.2) * dt * 2.4, S = 16;
+    for (let pen = 0; pen < 3; pen++) { q.strokeStyle = [c1, c2, '#ffffff'][pen]; q.globalAlpha = [0.75, 0.6, 0.35][pen]; q.lineWidth = U * (0.5 + lv * 1.2); q.beginPath(); for (let k = 0; k <= S; k++) { const v = A(st.ph + go * k / S + pen * 2.094 * nb); k ? q.lineTo(...v) : q.moveTo(...v); } q.stroke(); } st.ph += go;
+    for (const e of ev) if (!e.b || e.b < (st.bn || 0)) { if (now - e.t < 200) { const a = e.s / 12 * 6.283 + (e.l ? 0.3 : 0), n = e.l ? nb : na, r = U * (e.l ? 40 : 24); q.globalAlpha = 0.5 * e.v; q.strokeStyle = e.l ? c2 : c1; q.lineWidth = U * 0.5; const x = cx + Math.cos(a) * r * 1.6, y = cy + Math.sin(a) * r; for (let k = 0; k < n; k++) { const b = k / n * 6.283 + a; q.beginPath(); q.moveTo(x, y); q.lineTo(x + Math.cos(b) * U * 9 * e.v, y + Math.sin(b) * U * 9 * e.v); q.stroke(); } } e.b = 1; }
+    g.drawImage(st.tc, 0, 0, W, H); for (let pen = 0; pen < 3; pen++) disc(g, ...A(st.ph + pen * 2.094 * nb), U * (1.2 + pop), '#fff');
+  } else if (view === 5) {   // tunnel: each note is a frame with as many corners as its melody has steps, and it flies past you
+    for (let i = 0; i < 60; i++) { const a = i * 2.399, z = ((i * 0.137 + t * (0.05 + lv * 0.1)) % 1), r = U * 7 / (1.04 - z); g.globalAlpha = z * 0.7; disc(g, cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r, U * (0.2 + z * 0.7), '#fff'); }
+    const ring = (n, z, rot, col, wd, al) => { const r = U * 5 / (1.03 - z); if (r > W) return; const ox = Math.sin(t * 0.4) * U * 12 * (1 - z), oy = Math.cos(t * 0.31) * U * 8 * (1 - z); g.beginPath(); for (let k = 0; k <= n; k++) { const a = k / n * 6.283 + rot; g[k ? 'lineTo' : 'moveTo'](cx + ox + Math.cos(a) * r * 1.5, cy + oy + Math.sin(a) * r); } g.globalAlpha = al; g.strokeStyle = col; g.lineWidth = wd; g.stroke(); };
+    if (!ev.length) for (let i = 0; i < 9; i++) ring(i % 2 ? nb : na, i / 9, i * 0.2 + t * 0.1, i % 2 ? c2 : c1, U * (0.4 + i * 0.1), 0.2 + i * 0.07);
+    for (const e of ev) { const z = (now - e.t) / 3600; if (z >= 1.02) continue; ring(e.l ? nb : na, z, e.s * 0.26 + t * (e.l ? -0.25 : 0.25) * (0.4 + dr), z < 0.06 ? '#fff' : e.l ? c2 : c1, U * (0.35 + z * z * 4) * (0.5 + e.v * 0.6), clamp(z * 6) * (1 - z * z * 0.75) * 0.95); }
+    if (bass > 0.05) ring(nc, 0.55 + 0.4 * (1 - bass), t * 0.2, '#fff', U * 2.2 * bass, bass);
+    disc(g, cx + Math.sin(t * 0.4) * U * 12, cy + Math.cos(t * 0.31) * U * 8, U * (1.2 + pop * 1.6 + lv * 3), '#fff');
+  } else {   // sky: every note lights a star at its pitch; stars close to each other join into constellations
+    const L = 14000, list = ev.length ? ev : Array.from({ length: 16 }, (_, i) => ({ l: i % 2, s: (i * 7) % 29, v: 0.8, r: (i * 0.37) % 1, t: now - 3000 - i * 400 })), stars = list.filter(e => now - e.t < L).map(e => { const a = e.s / 12 * 6.283 + t * 0.05 + e.r * 0.5, r = U * (12 + (e.s + 14) * 0.75 + e.r * 9) * (1 + 0.03 * Math.sin(t * 2 + e.r * 9) * dr); return { x: cx + Math.cos(a) * r * 1.65, y: cy + Math.sin(a) * r, k: (now - e.t) / L, e }; });
+    for (let i = 0; i < 70; i++) { const a = i * 2.399 + t * 0.012, r = U * 7.4 * Math.sqrt(i); g.globalAlpha = 0.15 + 0.2 * Math.sin(t * 1.5 + i) ** 2; disc(g, cx + Math.cos(a) * r * 1.6, cy + Math.sin(a) * r, U * 0.28, '#fff'); }
+    for (let i = 0; i < stars.length; i++) { const p = stars[i]; for (let j = Math.max(0, i - 14); j < i; j++) { const q = stars[j], d = Math.hypot(p.x - q.x, p.y - q.y) / U; if (d > 27) continue; g.globalAlpha = (1 - d / 27) * (1 - Math.max(p.k, q.k)) * 0.8; g.strokeStyle = p.e.l === q.e.l ? (p.e.l ? c2 : c1) : '#fff'; g.lineWidth = U * 0.4; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke(); } }
+    for (const p of stars) { const f = Math.exp(-p.k * L / 260); g.globalAlpha = 1 - p.k; disc(g, p.x, p.y, U * (0.8 + 1.3 * p.e.v + 3.5 * f), f > 0.3 ? '#fff' : p.e.l ? c2 : c1); if (f > 0.05) { g.globalAlpha = f; g.strokeStyle = '#fff'; g.lineWidth = U * 0.35; g.beginPath(); g.moveTo(p.x - U * 9 * f, p.y); g.lineTo(p.x + U * 9 * f, p.y); g.moveTo(p.x, p.y - U * 9 * f); g.lineTo(p.x, p.y + U * 9 * f); g.stroke(); } }
+  }
+  g.restore();
+}
+// touching the picture plays a note: left to right = pitch, upper half = the high voice, lower half = the low one
+function weaveTouch(m, x, y) { const l = y < 0.5 ? 1 : 0; m.A?.w.port.postMessage({ hit: { l, d: Math.round(clamp(x) * 14) + (l ? 5 : -3) } }); }
+let BIG = null;
+function bigOpen(m) { if (BIG) return; const el = h('div'), cv = h('canvas'), x = h('button', '', '×'), tip = h('span', '', 'tap to play · Esc to close'), back = document.activeElement; el.id = 'big'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Weave, full screen'); x.setAttribute('aria-label', 'Close'); el.append(cv, tip, x); document.body.append(el);
+  BIG = { m, el, cv, g: cv.getContext('2d'), st: {}, back }; bigFit(); x.onclick = bigClose; cv.addEventListener('pointerdown', e => weaveTouch(BIG.m, e.clientX / innerWidth, e.clientY / innerHeight)); x.focus(); el.requestFullscreen?.().then(() => { if (BIG) BIG.fs = true; }).catch(() => {}); }
+function bigFit() { if (!BIG) return; const k = Math.min(2, devicePixelRatio || 1); BIG.cv.width = innerWidth * k; BIG.cv.height = innerHeight * k; BIG.k = k; }
+function bigClose() { if (!BIG) return; const b = BIG; BIG = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); b.el.remove(); b.back?.focus?.(); }
+function bigDraw(now) { if (!BIG) return; if (M.get(BIG.m.id) !== BIG.m) return bigClose(); BIG.g.setTransform(BIG.k, 0, 0, BIG.k, 0, 0); weaveArt(BIG.g, BIG.m, innerWidth, innerHeight, now, BIG.st); }
+addEventListener('resize', bigFit); document.addEventListener('fullscreenchange', () => { if (BIG?.fs && !document.fullscreenElement) bigClose(); });
+addEventListener('keydown', e => { if (!BIG) return; if (e.key === 'Escape') { e.preventDefault(); bigClose(); } if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ') e.stopPropagation(); }, true);
+
+const PCT = v => ({ min: 0, max: 1, v, ...pct });
+const STEPS = (min, max, v, fmt) => ({ min, max, v, step: 1, fmt: fmt || (x => String(Math.round(x))) }), LEAN = (a, b) => ({ min: 0, max: 1, v: 0.5, fmt: v => { const q = Math.round((v - 0.5) * 200); return !q ? 'even' : q < 0 ? a + ' ' + -q : b + ' ' + q; } });
+Object.assign(LBL, { la: 'low steps', lb: 'high steps', nts: 'notes', leap: 'leaps', rests: 'pauses', chg: 'change', color: 'mood', move: 'chords', lc: 'bass steps', tmb: 'timbre', bite: 'bite', rez: 'ring', atk: 'attack', bal: 'low-high', swing: 'swing', wander: 'wander', wide: 'width' });
+D.weave = { name: 'Weave — crooked melodies of different lengths, a bass, a ghost choir and an endless room · drag the picture ↔ bright, ↕ drift, tap it to play a note', w: 520, h: 236, cls: 'xy',
+  params: { root: { min: 40, max: 440, v: 110, exp: 1, u: 'Hz' }, la: STEPS(1, 16, 7), lb: STEPS(1, 16, 5), nts: PCT(0.5), leap: PCT(0.5), rests: PCT(0), chg: PCT(0),
+    color: STEPS(0, 7, 5, v => MOODS[Math.round(v)]), move: STEPS(1, 16, 4, v => Math.round(v) < 2 ? 'every loop' : `${Math.round(v)} loops`), choir: PCT(0.4), deep: PCT(0), lc: STEPS(1, 16, 9),
+    tmb: { min: 0, max: 5, v: 0, fmt: v => { const a = Math.round(v), d = v - a; return Math.abs(d) < 0.12 ? TIMBRES[a] : TIMBRES[a].slice(0, 4) + '+' + TIMBRES[a + Math.sign(d)].slice(0, 4); } }, open: PCT(0.45), bite: PCT(0.5), rez: PCT(0.5), atk: { min: 0, max: 1, v: 0.5, fmt: v => v < 0.35 ? 'sharp' : v < 0.62 ? 'quick' : v < 0.82 ? 'soft' : 'slow' }, tail: PCT(0.35), bal: LEAN('low', 'high'),
+    drift: PCT(0.4), swing: PCT(0), spark: PCT(0), wander: PCT(0), wide: PCT(0.5), ghost: PCT(0), halo: PCT(0), scene: { o: 12, v: 0 }, view: { o: 7, v: 0 } },
+  init: v => { v.seed = 7; }, fresh: { ...SCENES[1], scene: 1 }, upgrade: weaveUpgrade,
+  rows: [[['melody', 0, ['la', 'lb', 'nts', 'leap', 'rests', 'chg']]], [['harmony', 1, ['root', 'color', 'move', 'choir', 'deep', 'lc']]], [['sound', 2, ['tmb', 'open', 'bite', 'rez', 'atk', 'tail', 'bal']]], [['feel', 3, ['drift', 'swing', 'spark', 'wander']], ['space', 0, ['wide', 'ghost', 'halo']]]],
+  opts: { scene: ['mine', 'crooked', 'chapel', 'rain', 'machine', 'lullaby', 'swarm', 'breath', 'sunken', 'ghosts', 'sunrise', 'collapse'], view: VIEWS },
+  optCls: { scene: 'wv sc', view: 'wv' }, optLbl: { scene: 'scene', view: 'picture' },
+  pick: (m, id, i) => id === 'scene' ? goScene(m, i) : setVal(m, id, i),
+  ins: [{ id: 'clock', k: 'gate' }, { id: 'notes', k: 'cv' }, { id: 'dice', k: 'gate' }, { id: 'next', k: 'gate' }], outs: [{ id: 'out', k: 'audio' }, { id: 'first', k: 'gate' }, { id: 'pitch', k: 'cv' }, { id: 'gate', k: 'gate' }],
+  actions: [{ label: 'surprise me', title: 'New rhythm, mood, sound and knobs, all at once', run: m => surprise(m) }, { label: 'full screen', title: 'Only the picture, as big as the screen', run: m => bigOpen(m) }],
+  build(c, m) { const w = new AudioWorkletNode(c, 'nr-weave', { numberOfInputs: 4, numberOfOutputs: 4, outputChannelCount: [2, 1, 1, 1], channelCount: 1, channelCountMode: 'explicit' }), an = meter(c, w), sp = c.createAnalyser(); sp.fftSize = 2048; sp.smoothingTimeConstant = 0.72; w.connect(sp);
+    w.port.postMessage({ seed: m.v.seed }); m.free = null; m.sc = m.v.scene; let ready = false; queueMicrotask(() => { ready = true; syncWeave(m); });
+    w.port.onmessage = e => weaveMsg(m, e.data);
+    return { nodes: [w, an, sp], w, an, sp, ins: { clock: [w, 0], notes: [w, 1], dice: [w, 2], next: [w, 3] }, outs: { out: [w, 0], first: [w, 1], pitch: [w, 2], gate: [w, 3] }, params: P(w, D.weave.enc),
+      set: { view() {},
+        scene: i => { if (ready && i !== m.sc) goScene(m, i, true); } } }; },
   draw(g, m, W, H, now) {
-    const [na, nb] = PAIRS[iv(m, 'pair')], cx = W / 2, cy = H / 2, dr = iv(m, 'drift'), t = now / 1000, k1 = ink(m), k2 = acc(m), s = m.wv, lv = clamp(rms(m.A?.an) * 4), pop = Math.exp(-(now - (m.wt || -1e9)) / 160);
-    const at = (r, i, n, d) => { const a = (i / n - 0.25) * 2 * Math.PI + d * t * 0.12, w = 1 + dr * 0.09 * Math.sin(t * 0.9 + i * 2.1 + r); return [cx + Math.cos(a) * r * w * 1.55, cy + Math.sin(a) * r * w]; };
-    const RA = 50, RB = 24, tr = m.tr?.length ? m.tr : Array.from({ length: 35 }, (_, i) => ({ a: i % na, b: i % nb, na, nb }));
-    g.lineCap = 'round'; tr.forEach((e, i) => { if (e.na !== na || e.nb !== nb) return; const [x, y] = at(RA, e.a, na, 1), [u, v] = at(RB, e.b, nb, -1), age = (i + 1) / tr.length; g.globalAlpha = 0.12 + 0.75 * age * age; g.strokeStyle = i % 3 ? k1 : k2; g.lineWidth = 0.8 + age * 1.4;
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(cx + (y - cy) * (0.5 + lv), cy - (x - cx) * 0.35, u, v); g.stroke(); });
-    g.globalAlpha = 1; for (let i = 0; i < na; i++) { const on = s && s.a === i; disc(g, ...at(RA, i, na, 1), on ? 4 + 3 * pop : 3, on ? k2 : k1); }
-    for (let i = 0; i < nb; i++) { const on = s && s.b === i; disc(g, ...at(RB, i, nb, -1), on ? 3.5 + 3 * pop : 2.5, on ? k2 : k1); } },
+    if (!m.el) { const cx = W / 2, cy = H / 2; g.lineWidth = 7; g.lineCap = 'round'; g.strokeStyle = '#000'; g.beginPath(); for (let k = 0; k <= 200; k++) { const a = k / 200 * 2 * Math.PI, r = 78 + 34 * Math.cos(7 * a); g[k ? 'lineTo' : 'moveTo'](cx + Math.cos(5 * a) * r * 1.7, cy + Math.sin(5 * a) * r); } g.stroke(); disc(g, cx + 190, cy, 20, '#fff'); return; }
+    g.save(); g.beginPath(); g.roundRect(0, 0, W, H, 18); g.clip(); weaveArt(g, m, W, H, now, m.st ||= {}); g.restore(); },
+  click: (m, x, y, W, H) => weaveTouch(m, x / W, y / H),
   press: m => ({ move: (dx, dy) => { nudge(m, 'open', dx / 200); nudge(m, 'drift', -dy / 150); } }) };
+D.weave.enc = D.weave.rows.flat().flatMap(g => g[2]); D.weave.pin = [...D.weave.enc, 'scene', 'view'];
 /* ---------------- hand: the camera as a controller ---------------- */
 // One camera shared by all hand tiles. Two ways to read it, chosen on each tile:
 //   hand  = MediaPipe finds 21 points of a hand (in a worker, so the sound and the screen are not held up); how big the palm looks = how near it is
@@ -2528,7 +2722,7 @@ PAL.forEach(([title, grp]) => {
       const up = ev => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); b.style.opacity = '';
         const far = Math.hypot(ev.clientX - st[0], ev.clientY - st[1]) > 6 && !ev.target.closest('#pal');
         const [x, y] = far ? toWorld(ev.clientX - d.w / 2, ev.clientY - d.h / 2) : toWorld(innerWidth / 2 - d.w / 2 + (Math.random() - .5) * 60, innerHeight / 2 - d.h / 2 + (Math.random() - .5) * 60);
-        const m = addObj(t, x, y); m.el.style.zIndex = ++ztop; select(m); save(); };
+        const m = addObj(t, x, y, d.fresh); m.el.style.zIndex = ++ztop; select(m); save(); };
       addEventListener('pointermove', mv); addEventListener('pointerup', up);
     });
     const cell = h('div', 'pi'); cell.append(b, h('span', 'pn', b.title.toLowerCase())); pal.append(cell);
@@ -2539,15 +2733,22 @@ PAL.forEach(([title, grp]) => {
 (function frame(now) {
   for (const m of M.values()) { const d = D[m.type]; m.g.clearRect(0, 0, d.w, d.h); d.draw(m.g, m, d.w, d.h, now);
     for (const id in m.optb || {}) { const cur = iv(m, id); if (m.optb[id]._c !== cur) { m.optb[id]._c = cur; m.optb[id].forEach((b, i) => b.classList.toggle('on', i === cur)); } }
-    for (const id in m.enc || {}) { const a = Math.round(-135 + 270 * nv(m, id)); if (m.enc[id]._a !== a) { m.enc[id]._a = a; m.enc[id].style.transform = `rotate(${a}deg)`; } } }
-  requestAnimationFrame(frame);
+    for (const id in m.enc || {}) { const a = Math.round(-135 + 270 * nv(m, id)); if (m.enc[id]._a !== a) { m.enc[id]._a = a; m.enc[id].style.transform = `rotate(${a}deg)`; } }
+    for (const id in m.kv || {}) { const x = iv(m, id); if (m.kv[id]._x !== x) { m.kv[id]._x = x; const tx = fmt(d.params[id], x); if (m.kv[id].textContent !== tx) m.kv[id].textContent = tx; } } }
+  bigDraw(now); requestAnimationFrame(frame);
 })(0);
 
 /* persistence */
 const KEY = 'node-rack-v3'; let saveT;
 const serialize = () => ({ mods: [...M.values()].map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables, view: { ...view } });
 function save() { clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(serialize())), 250); }
+const WSIZE = [705, 673];   // the weave tile now
 function load(data, fit) {
+  // the weave tile has grown: in a patch saved before that, everything to its right and below moves over to make room
+  if (!fit) { data = structuredClone(data); for (const o of (data.mods || []).filter(q => q.type === 'weave' && q.v && q.v.la == null)) { const [w0, h0] = o.v.scene == null ? [423, 284] : [617, 600];
+    for (const q of data.mods) { if (q === o) continue; if (q.x >= o.x + w0 - 20) q.x += WSIZE[0] - w0; else if (q.y >= o.y + h0 - 14 && q.x < o.x + WSIZE[0]) q.y += WSIZE[1] - h0; } } }
+  const wv = new Set((data.mods || []).filter(q => q.type === 'weave').map(q => q.id));
+  if (data.cables && wv.size) data = { ...data, cables: data.cables.map(c => wv.has(c.t[0]) && WCAB[c.t[1]] ? { ...c, t: [c.t[0], WCAB[c.t[1]]] } : c) };
   clearAll(); let max = 0;
   for (const s of data.mods || []) { if (!D[s.type]) continue; addObj(s.type, s.x, s.y, s.v, s.id); max = Math.max(max, +String(s.id).slice(1) || 0); }
   nid = max + 1;
@@ -2713,7 +2914,7 @@ const PRESETS = [
 
   { id: 'crooked', name: 'crooked light', note: '122 bpm · seven against five: two woven arpeggios, a ghost choir, a kit in 7/8 and a backwards memory of it all — a nod to The Smile, Thom Yorke and James Holden',
     mods: [['o1', 'clock', { bpm: 122 }],
-      ['o2', 'weave', { root: 110, drift: 0.5, open: 0.56, choir: 0.5, tail: 0.38, pair: 0, mood: 0, seed: 7 }], ['o3', 'lfo', { rate: 0.05, depth: 0.45, shape: 1 }], ['o4', 'lfo', { rate: 0.09, depth: 0.5, shape: 0 }],
+      ['o2', 'weave', { root: 110, drift: 0.5, open: 0.56, choir: 0.5, tail: 0.38, pair: 0, mood: 0, seed: 7, view: 1 }], ['o3', 'lfo', { rate: 0.05, depth: 0.45, shape: 1 }], ['o4', 'lfo', { rate: 0.09, depth: 0.5, shape: 0 }],
       ['o5', 'phaser', { rate: 0.08, depth: 0.7, mix: 0.35 }], ['o6', 'echo', { time: 0.369, note: 5, fb: 0.5, mix: 0.3 }], ['o7', 'space', { size: 6, mix: 0.35 }],
       // memory: two bars of the weave, backwards and an octave down. Four against seven, so it never lines up the same way
       ['o8', 'looper', { bars: 1, speed: 0.5, dir: 1, mix: 1, arm: 1 }], ['o9', 'space', { size: 8, mix: 0.75 }],
@@ -2738,7 +2939,7 @@ const PRESETS = [
       ['o7', 'steps', { s0: 0, s1: 0, s2: 0, s3: 12, s4: 0, s5: 0, s6: 7, s7: 10, s8: 0, s9: 0, s10: 0, s11: 12, s12: 0, s13: -2, s14: 7, s15: 3, on: [0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0] }],
       ['o8', 'osc', { freq: 55, wave: 2 }], ['o9', 'env', { a: 0.004, d: 0.2, s: 0.25, r: 0.1 }], ['o10', 'filter', { cutoff: 220, res: 4 }], ['o11', 'amp', { level: 0 }],
       // ring: the woven melody, through an echo and grains that a touch freezes
-      ['o12', 'weave', { root: 110, drift: 0.3, open: 0.55, choir: 0.45, tail: 0.35, pair: 1, mood: 0, seed: 11 }], ['o13', 'echo', { time: 0.38, note: 5, fb: 0.5, mix: 0.3 }], ['o14', 'grains', { size: 0.2, dens: 16, spread: 0.6, pitch: 0, mix: 0.35 }], ['o28', 'gain', { level: 1.2 }],
+      ['o12', 'weave', { root: 110, drift: 0.3, open: 0.55, choir: 0.45, tail: 0.35, pair: 1, mood: 0, seed: 11, view: 6 }], ['o13', 'echo', { time: 0.38, note: 5, fb: 0.5, mix: 0.3 }], ['o14', 'grains', { size: 0.2, dens: 16, spread: 0.6, pitch: 0, mix: 0.35 }], ['o28', 'gain', { level: 1.2 }],
       // always there, very quiet: root and fifth, so a fist is a pause and not the end
       ['o15', 'osc', { freq: 110, wave: 1 }], ['o16', 'osc', { freq: 165, wave: 1 }], ['o17', 'chorus', { rate: 0.2, depth: 0.7, mix: 0.6 }],
       // the riser: hold the thumb on the pinky
@@ -2754,6 +2955,31 @@ const PRESETS = [
       'o2.index > o22.k:l1', 'o2.middle > o22.k:l2', 'o2.ring > o22.k:l3', 'o2.pinky > o22.k:l4',
       'o2.t0 > o12.dice', 'o2.t1 > o7.rhythm', 'o2.t2 > o14.k:freeze', 'o2.t3 > o19.gate',
       'o2.tilt > o23.k:drive', 'o2.high > o24.k:cutoff', 'o2.side > o25.k:mix', 'o22.out > o23.in', 'o23.out > o24.in', 'o24.out > o25.in', 'o25.out > o26.in'] },
+  { id: 'fingerweave', name: 'finger weave', note: '112 bpm · your hand plays the weave tile, simple drums keep time. Fingers: melody, bass, choir, sparks. Up-down: bright, left-right: timbre, tilt: huge room. Touch the thumb: new melody, new mood, hold for ghosts, hold for echo',
+    mods: [['o1', 'clock', { bpm: 112 }], ['o2', 'fingers', { range: 0.8, smooth: 0.25, up: [1, 1, 1, 0] }],
+      // everything a finger opens starts from zero here, so a fist leaves only the drums
+      ['o3', 'weave', { root: 98, seed: 7, view: 1, la: 7, lb: 5, lc: 8, nts: 0, leap: 0.5, rests: 0.12, chg: 0.15, color: 4, move: 4, choir: 0, deep: 0, tmb: 2.5, open: 0.5, bite: 0.6, rez: 0.5, atk: 0.45, tail: 0.4, bal: 0.5, drift: 0.3, swing: 0.12, spark: 0, wander: 0, wide: 0.7, ghost: 0, halo: 0.35 }],
+      ['o4', 'dice'], ['o5', 'echo', { time: 0.4, note: 5, fb: 0.55, mix: 0.12 }],
+      // the drums just keep time
+      ['o6', 'beats', { pat: [[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0]] }],
+      ['o7', 'kick', { pitch: 48, decay: 0.32, sweep: 0.45, drive: 0.15 }], ['o8', 'snare', { pitch: 190, decay: 0.13, snappy: 0.7 }], ['o9', 'hat', { pitch: 0.65, decay: 0.05 }],
+      ['o10', 'mixer', { l1: 1, p1: 0, l2: 0.55, p2: 0, l3: 0.4, p3: 0.08, l4: 0.3, p4: -0.2 }], ['o11', 'out', { vol: 0.65 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.x4 > o3.clock', 'o1.x4 > o6.clock', 'o1.x1 > o5.k:time',
+      'o2.index > o3.k:nts', 'o2.middle > o3.k:deep', 'o2.ring > o3.k:choir', 'o2.pinky > o3.k:spark',
+      'o2.high > o3.k:open', 'o2.side > o3.k:tmb', 'o2.tilt > o3.k:halo',
+      'o2.t0 > o3.dice', 'o2.t1 > o4.hit', 'o4.out > o3.k:color', 'o2.t2 > o3.k:ghost', 'o2.t3 > o5.k:mix',
+      'o6.r0 > o7.hit', 'o6.r1 > o8.hit', 'o6.r2 > o9.hit',
+      'o3.out > o5.in', 'o5.out > o10.in1', 'o7.out > o10.in2', 'o8.out > o10.in3', 'o9.out > o10.in4', 'o10.out > o11.in'] },
+  { id: 'journey', name: 'weave journey', note: '104 bpm · one weave tile travels through all its scenes, a new one every 64 beats, while its own notes play a second voice. Press full screen on the tile and watch',
+    mods: [['o1', 'clock', { bpm: 104 }], ['o2', 'weave', { root: 98, ...SCENES[1], scene: 1 }],
+      // one hit in sixteen, on a clock four beats long: the next scene
+      ['o3', 'beats', { pat: [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]] }],
+      // the second voice repeats what the weave plays, soft and far away
+      ['o4', 'osc', { freq: 196, wave: 1 }], ['o5', 'env', { a: 0.02, d: 0.3, s: 0.1, r: 0.5 }], ['o6', 'amp', { level: 0 }], ['o7', 'echo', { time: 0.43, note: 5, fb: 0.55, mix: 0.6 }],
+      // a heartbeat, only on the first step of the long cycle
+      ['o8', 'kick', { pitch: 46, decay: 0.4, sweep: 0.4, drive: 0.15 }], ['o9', 'mixer', { l1: 1.1, p1: 0, l2: 0.22, p2: 0.4, l3: 0.3, p3: 0 }], ['o10', 'out', { vol: 0.7 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.d4 > o3.clock', 'o3.r0 > o2.next', 'o2.pitch > o4.notes', 'o2.gate > o5.gate', 'o4.out > o6.in', 'o5.env > o6.ctl', 'o6.out > o7.in', 'o1.x1 > o7.k:time',
+      'o2.first > o8.hit', 'o2.out > o9.in1', 'o7.out > o9.in2', 'o8.out > o9.in3', 'o9.out > o10.in'] },
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
