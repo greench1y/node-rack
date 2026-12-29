@@ -45,7 +45,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .th-o .opts button.on,.th-o .act:hover{background:#000;color:#fff}
 .opts button.tx{font:700 10px/1 "Space Mono",monospace}
 .opts.ri .pl{margin-right:2px}
-.obj.synced .enc[data-p="rate"]{opacity:.3}
+.obj.synced .enc[data-p="rate"],.obj.synced .enc[data-p="time"]{opacity:.3}
+.opts.notes{display:grid;grid-template-columns:repeat(4,38px);gap:4px}
+.opts.notes button{min-width:0;max-width:none}
+.obj:not(.synced) .opts.notes button{opacity:.55}
+.obj:not(.synced) .opts.notes button.on{background:var(--mu);color:var(--fg)}
+.obj:not(.synced) .opts.notes button:hover{opacity:1}
 .opts svg{width:20px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .encs{display:flex;gap:10px;justify-content:center;margin-top:12px}
 .enc{position:relative;width:24px;height:24px;border-radius:50%;background:var(--c);cursor:ns-resize}
@@ -761,11 +766,11 @@ D.crush = { name: 'Crush — drag to make it crunchy', w: 110, h: 28,
     g.fillStyle = C.white; g.fillRect(W * n - 1, 0, 3, H); },
   press: (m, x, y, W) => { setN(m, 'amt', x / W); return { move: (dx, dy, xx) => setN(m, 'amt', xx / W), abs: 1 }; } };
 
-D.echo = { name: 'Echo — drag ↔ time, ↕ repeats', w: 110, h: 50, cls: 'xy',
+D.echo = { name: 'Echo — drag ↔ time, ↕ repeats · plug a beat into time to lock it to the tempo', w: 110, h: 50, cls: 'xy',
   params: { time: { min: 0.02, max: 1.5, v: 0.33, exp: 1, u: 's' }, fb: { min: 0, max: 0.92, v: 0.45, ...pct }, mix: { min: 0, max: 1, v: 0.35, ...pct } },
   pin: ['time', 'fb', 'mix'], ins: [{ id: 'in', k: 'audio' }], outs: [{ id: 'out', k: 'audio' }],
   build(c) {
-    const inp = c.createGain(), dl = c.createDelay(2), fb = c.createGain(), wet = c.createGain(), dry = c.createGain(), out = c.createGain();
+    const inp = c.createGain(), dl = c.createDelay(5), fb = c.createGain(), wet = c.createGain(), dry = c.createGain(), out = c.createGain();
     inp.connect(dry); inp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(wet); dry.connect(out); wet.connect(out);
     const mx = xfade(c, wet, dry);
     return { nodes: [inp, dl, fb, wet, dry, out, ...mx.nodes], ins: { in: [inp, 0] }, outs: { out: [out] }, params: { time: dl.delayTime, fb: fb.gain, mix: mx.param } }; },
@@ -1245,8 +1250,9 @@ Object.assign(D.crush, { w: 132, h: 46, draw(g, m, W, H, now) {
 } });
 
 // echo: one orange circle, then fading repeats
-Object.assign(D.echo, { w: 132, h: 66, draw(g, m, W, H) {
-  const gap = 10 + nv(m, 'time') * 30, fb = iv(m, 'fb'), mix = iv(m, 'mix'), cy = H / 2 - 3;
+Object.assign(D.echo, { w: 132, h: 46, draw(g, m, W, H) {
+  syncEcho(m);
+  const gap = 10 + (m.syncT ? clamp(toN(D.echo.params.time, m.syncT)) : nv(m, 'time')) * 30, fb = iv(m, 'fb'), mix = iv(m, 'mix'), cy = H / 2;
   let a = 1, x = 18; disc(g, x, cy, 14, O);
   for (let k = 0; k < 10 && a > 0.06; k++) { a *= fb; x += gap; if (x > W - 4) break;
     g.globalAlpha = (0.3 + 0.7 * mix) * Math.max(0.2, a); disc(g, x, cy, 4 + 10 * a, ink(m)); }
@@ -1326,13 +1332,32 @@ D.lfo.ins = [{ id: 'clock', k: 'gate' }, { id: 'reset', k: 'gate' }];
     try { d0(g, m, W, H, now); } finally { m.v.rate = r0; m.live && m.live._r != null && (m.live.rate = m.live._r, delete m.live._r); } }; }
 const OPTNAME = { sine: 'smooth', tri: 'soft', saw: 'bright', sqr: 'hollow', rnd: 'random steps', white: 'bright hiss', pink: 'soft hiss',
   LP: 'darker (cut highs)', HP: 'thinner (cut lows)', BP: 'middle only' };
+// echo in time with the tempo: a beat cable into "time" does not push the knob, it locks the echo to a note length.
+// The tempo is read from the tempo tile the beat comes from (also through a melody or beats tile), so any of its outputs works.
+const NOTES = [['1/2', 2, 'half note'], ['1/4', 1, 'quarter note'], ['1/8', 1 / 2, 'eighth note'], ['1/16', 1 / 4, 'sixteenth note'],
+  ['1/4.', 3 / 2, 'dotted quarter'], ['1/8.', 3 / 4, 'dotted eighth'], ['1/4T', 2 / 3, 'quarter triplet'], ['1/8T', 1 / 3, 'eighth triplet']];
+D.echo.params.note = { o: NOTES.length, v: 5 };
+D.echo.opts = { note: NOTES.map(n => n[0]) }; D.echo.optCls = 'notes';
+for (const [t, , nm] of NOTES) OPTNAME[t] = nm + ' — in time with the tempo';
+const isSync = c => c.t[1] === 'k:time' && M.get(c.t[0])?.type === 'echo' && outKind(c.f) === 'gate';
+function tempoOf(id, seen = new Set()) { const m = M.get(id); if (!m || seen.has(id)) return null; if (m.type === 'clock') return m; seen.add(id);
+  for (const c of cables) if (c.t[0] === id && c.t[1] === 'clock') { const r = tempoOf(c.f[0], seen); if (r) return r; } return null; }
+function syncEcho(m) { if (!m.el) return; let ck = null; for (const c of cables) if (c.t[0] === m.id && isSync(c) && (ck = tempoOf(c.f[0]))) break;
+  const T = ck ? 60 / iv(ck, 'bpm') * NOTES[m.v.note][1] : null;
+  if (T === m.syncT || (T && m.syncT && Math.abs(T / m.syncT - 1) < 0.0005)) return;
+  m.syncT = T; m.el.classList.toggle('synced', !!T); applyVal(m, 'time', m.v.time); }
+// right away on any cable, tempo or note change (the draw loop only follows a tempo that is being modulated)
+function syncEchoes() { for (const m of M.values()) if (m.type === 'echo') syncEcho(m); }
+// picking a note length with nothing plugged in runs the cable from the tempo tile by itself
+D.echo.pick = (m, id, i) => { setVal(m, id, i);
+  if (!cables.some(c => c.t[0] === m.id && isSync(c))) { const ck = [...M.values()].find(x => x.type === 'clock'); if (ck) addCable([ck.id, 'x1'], [m.id, 'k:time']); } };
 function renderOpts(m, el) {
   const d = D[m.type]; if (!d.opts) return; m.optb = {};
   for (const [id, list] of Object.entries(d.opts)) {
-    const row = h('div', 'opts');
+    const row = h('div', 'opts ' + (d.optCls || ''));
     m.optb[id] = list.map((o, i) => { const b = h('button', OPT[o] ? '' : 'tx', OPT[o] ? `<svg viewBox="0 0 22 14"><path d="${OPT[o]}"/></svg>` : o);
       const nm = OPTNAME[o] || o; b.title = nm; b.setAttribute('aria-label', nm);
-      b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => setVal(m, id, i); row.append(b); return b; });
+      b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => (d.pick || setVal)(m, id, i); row.append(b); return b; });
     el.append(row);
   }
 }
@@ -1406,11 +1431,12 @@ function dropMap(m, id) {
 }
 function applyVal(m, id, val, now) {
   const A = m.A; if (!A) return;
+  if (id === 'time' && m.syncT) val = m.syncT;   // echo locked to the tempo
   if (A.map[id]) { A.map[id].parameters.get('base').value = toN(D[m.type].params[id], val); return; }
   if (A.set[id]) return A.set[id](val);
   const p = A.params[id]; if (!p) return; if (now) p.value = val; else tgt(p, val);
 }
-function setVal(m, id, v) { m.v[id] = v; applyVal(m, id, v); showVal(m, id); save(); }
+function setVal(m, id, v) { m.v[id] = v; applyVal(m, id, v); if (id === 'bpm' || id === 'note') syncEchoes(); showVal(m, id); save(); }
 const setN = (m, id, n) => { const k = D[m.type].params[id], v = fromN(k, n); if (v !== m.v[id]) setVal(m, id, v); else showVal(m, id); };
 const nudge = (m, id, dn) => { const k = D[m.type].params[id]; m.n ??= {}; m.n[id] = clamp((m.n[id] ?? toN(k, m.v[id])) + dn); setN(m, id, m.n[id]); };
 function kill(A) { for (const n of [...A.nodes, ...Object.values(A.map || {})]) {
@@ -1419,12 +1445,13 @@ function wire(c, on) {
   if (!ctx) return;
   const a = M.get(c.f[0])?.A, tm = M.get(c.t[0]), b = tm?.A; if (!a || !b) return;
   const o = a.outs[c.f[1]]; if (!o) return;
+  if (isSync(c)) return;   // a beat into the echo's time is a tempo, not a push on the knob
   const pin = c.t[1].startsWith('k:'), id = c.t[1].slice(2);
   const i = pin ? (on ? [ensureMap(tm, id), 0] : [b.map[id], 0]) : b.ins[c.t[1]];
   if (!i || !i[0]) return;
   try { if (i[0] instanceof AudioParam) on ? o[0].connect(i[0], o[1] || 0) : o[0].disconnect(i[0], o[1] || 0);
     else on ? o[0].connect(i[0], o[1] || 0, i[1] || 0) : o[0].disconnect(i[0], o[1] || 0, i[1] || 0); } catch (e) { console.warn('wire', e); }
-  if (!on && pin && !cables.some(x => x !== c && x.t[0] === c.t[0] && x.t[1] === c.t[1])) dropMap(tm, id);
+  if (!on && pin && !cables.some(x => x !== c && x.t[0] === c.t[0] && x.t[1] === c.t[1] && !isSync(x))) dropMap(tm, id);
 }
 async function startAudio() {
   ctx = new AudioContext({ latencyHint: 'interactive' });
@@ -1736,6 +1763,7 @@ cdel.onclick = () => { if (csel) { const c = csel; csel = null; removeCable(c); 
 // two colours only: sound = white, everything else (control, beats) = grey
 function cableCol() { return null; }
 function drawCables() {
+  syncEchoes();
   let s = '';
   cables.forEach((c, i) => { const a = jackPos(c.f[0], c.f[1], 'out'), b = jackPos(c.t[0], c.t[1], 'in'); if (a && b) s += cableSvg(a, b, outKind(c.f), i, cableCol(c.f, c.t)); });
   let t = '';
@@ -1955,11 +1983,11 @@ const PRESETS = [
     mods: [['o1', 'clock', { bpm: 108 }], ['o2', 'steps', { s0: 0, s1: 12, s2: 7, s3: 3, s4: 10, s5: 7, s6: 15, s7: 5, on: [1, 1, 1, 0, 1, 1, 1, 1] }],
       ['o3', 'osc', { freq: 110, wave: 2 }], ['o4', 'env', { a: 0.004, d: 0.22, s: 0.15, r: 0.25 }], ['o5', 'lfo', { rate: 0.15, depth: 0.8 }],
       ['o6', 'filter', { cutoff: 700, res: 7 }], ['o7', 'amp', { level: 0 }], ['o8', 'drive', { drive: 2.5, tone: 6000 }],
-      ['o9', 'chorus', { rate: 0.4, depth: 0.5, mix: 0.4 }], ['o10', 'echo', { time: 0.42, fb: 0.45, mix: 0.3 }], ['o11', 'space', { size: 3, mix: 0.3 }],
+      ['o9', 'chorus', { rate: 0.4, depth: 0.5, mix: 0.4 }], ['o10', 'echo', { time: 0.42, note: 5, fb: 0.45, mix: 0.3 }], ['o11', 'space', { size: 3, mix: 0.3 }],
       ['o12', 'beats'], ['o13', 'kick'], ['o14', 'snare'], ['o15', 'hat'], ['o16', 'dice'],
       ['o17', 'mixer', { l1: 0.9, p1: 0, l2: 0.5, p2: 0, l3: 0.4, p3: 0.3 }], ['o18', 'out', { vol: 0.5 }]],
     cables: ['o1.x2 > o2.clock', 'o1.x4 > o12.clock', 'o1.x1 > o16.hit', 'o2.pitch > o3.notes', 'o2.gate > o4.gate', 'o3.out > o6.in',
-      'o5.out > o6.k:cutoff', 'o6.out > o7.in', 'o4.env > o7.ctl', 'o7.out > o8.in', 'o8.out > o9.in', 'o9.out > o10.in', 'o10.out > o11.in', 'o11.out > o17.in1',
+      'o5.out > o6.k:cutoff', 'o6.out > o7.in', 'o4.env > o7.ctl', 'o7.out > o8.in', 'o8.out > o9.in', 'o9.out > o10.in', 'o1.x1 > o10.k:time', 'o10.out > o11.in', 'o11.out > o17.in1',
       'o12.r0 > o13.hit', 'o12.r1 > o14.hit', 'o12.r2 > o15.hit', 'o16.out > o15.k:decay',
       'o13.out > o17.in2', 'o14.out > o17.in2', 'o15.out > o17.in3', 'o17.out > o18.in'] },
 
@@ -2004,7 +2032,7 @@ const PRESETS = [
     cables: ['o1.x4 > o2.clock', 'o2.r0 > o3.hit', 'o2.r1 > o4.hit', 'o2.r2 > o5.hit', 'o6.out > o5.k:decay',
       'o3.out > o8.in', 'o5.out > o18.in', 'o18.out > o8.in', 'o4.out > o7.in', 'o7.out > o8.in', 'o8.out > o17.in',
       'o1.x4 > o9.clock', 'o9.pitch > o10.notes', 'o9.gate > o11.gate', 'o10.out > o13.in', 'o11.env > o13.k:cutoff', 'o12.out > o13.k:cutoff',
-      'o13.out > o14.in', 'o11.env > o14.ctl', 'o14.out > o15.in', 'o19.out > o15.k:drive', 'o15.out > o16.in', 'o16.out > o17.in'] },
+      'o13.out > o14.in', 'o11.env > o14.ctl', 'o14.out > o15.in', 'o19.out > o15.k:drive', 'o15.out > o16.in', 'o1.x1 > o16.k:time', 'o16.out > o17.in'] },
 
   { id: 'drill', name: 'drill’n’bass', note: '176 bpm · a new beat every bar, hat bursts, a ring-modded melody that rewrites itself and freezes into grains',
     mods: [['o1', 'clock', { bpm: 176 }],
@@ -2030,7 +2058,7 @@ const PRESETS = [
       'o1.x4 > o12.clock', 'o1.d16 > o12.dice', 'o1.d8 > o12.rhythm', 'o12.pitch > o13.notes', 'o14.out > o13.k:freq', 'o12.gate > o15.gate',
       'o13.out > o16.in', 'o15.env > o16.ctl', 'o16.out > o22.in', 'o1.x2 > o23.hit', 'o23.out > o22.k:ring',
       'o1.x1 > o17.hit', 'o17.out > o18.in', 'o18.out > o19.k:time',
-      'o22.out > o19.in', 'o19.out > o24.in', 'o1.d4 > o25.clock', 'o25.out > o24.k:freeze', 'o24.out > o20.in', 'o20.out > o21.in'] },
+      'o22.out > o19.in', 'o1.x1 > o19.k:time', 'o19.out > o24.in', 'o1.d4 > o25.clock', 'o25.out > o24.k:freeze', 'o24.out > o20.in', 'o20.out > o21.in'] },
 
   { id: 'trills', name: 'trills & echoes', note: '118 bpm · chorused trills over a slow chord walk, long echoes frozen into a grain cloud every other bar, a phased pumping pad — in the spirit of Rival Consoles',
     mods: [['o1', 'clock', { bpm: 118 }],
@@ -2054,7 +2082,7 @@ const PRESETS = [
       ['o24', 'mixer', { l1: 1.2, p1: 0.35, l2: 1.0, p2: -0.4, l3: 0.32, p3: 0, l4: 0.5, p4: -0.6 }], ['o25', 'out', { vol: 0.45 }]],
     cables: ['o1.x8 > o2.clock', 'o1.d4 > o3.clock', 'o2.pitch > o4.notes', 'o3.pitch > o4.notes', 'o2.gate > o5.gate',
       'o4.out > o6.in', 'o7.out > o6.k:cutoff', 'o5.env > o6.k:cutoff', 'o6.out > o8.in', 'o5.env > o8.ctl',
-      'o8.out > o26.in', 'o26.out > o9.in', 'o10.out > o9.k:time', 'o9.out > o11.in', 'o11.out > o24.in1',
+      'o8.out > o26.in', 'o26.out > o9.in', 'o1.x1 > o9.k:time', 'o10.out > o9.k:time', 'o9.out > o11.in', 'o11.out > o24.in1',
       'o9.out > o28.in', 'o1.d8 > o29.clock', 'o29.out > o28.k:freeze', 'o28.out > o30.in', 'o30.out > o24.in4',
       'o3.pitch > o12.notes', 'o1.d4 > o13.gate', 'o12.out > o14.in', 'o13.env > o14.ctl', 'o1.x1 > o15.clock', 'o15.out > o14.k:level',
       'o14.out > o27.in', 'o27.out > o16.in', 'o16.out > o24.in2',
