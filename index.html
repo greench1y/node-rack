@@ -2501,7 +2501,8 @@ function camPic(g, m, h, cw, X, Yn, y0, now) { const live = CAM.st === 'on' && C
     if (h) { const P = i => [(1 - h.p[i].x) * X * cw, y0 + h.p[i].y * Yn * cw]; g.save(); g.beginPath(); g.rect(0, y0, X * cw, Yn * cw); g.clip(); g.globalAlpha = h.lost ? 0.35 : 1; g.strokeStyle = O; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round';
       g.beginPath(); for (const b of BONES) b.forEach((i, n) => n ? g.lineTo(...P(i)) : g.moveTo(...P(i))); g.stroke();
       if (m.type === 'hand' && h.pinch > 0.05) { g.strokeStyle = '#000'; g.lineWidth = 1 + 2 * h.pinch; g.beginPath(); g.moveTo(...P(4)); g.lineTo(...P(8)); g.stroke(); } if (m.type === 'hand') for (const i of [4, 8]) disc(g, ...P(i), 3.5, '#000');
-      else { const [x, y] = P(4); g.strokeStyle = '#000'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.moveTo(x + 4, y - 4); g.lineTo(x - 4, y + 4); g.stroke(); FB.forEach((b, k) => fmark(g, k, ...P(b + 3), 8, m.hits?.[k] ? O : '#000', th(m).bg)); }
+      else { const [x, y] = P(4); g.strokeStyle = '#000'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x - 4, y - 4); g.lineTo(x + 4, y + 4); g.moveTo(x + 4, y - 4); g.lineTo(x - 4, y + 4); g.stroke(); const n = h.gap ? h.gap.indexOf(Math.min(...h.gap)) : 0, c = h.gap ? clamp((0.75 - h.gap[n]) / 0.47) : 0;
+        if (c > 0 && h.out[n] > 0.5) { g.lineWidth = 1 + 3 * c; g.beginPath(); g.moveTo(x, y); g.lineTo(...P(FB[n] + 3)); g.stroke(); } FB.forEach((b, k) => fmark(g, k, ...P(b + 3), 8, m.hits?.[k] ? O : '#000', th(m).bg)); }
       g.restore(); }
     g.globalAlpha = 1; }
 const camSays = () => CAM.st === 'off' ? 'camera is off' : CAM.st === 'ask' ? 'allow the camera' : CAM.st === 'err' ? CAM.err : CAM.ml === 'load' ? 'loading, 12 MB…' : '';
@@ -2537,7 +2538,10 @@ const FMARK = ['<circle class="f" cx="8" cy="8" r="6"/>', '<circle cx="8" cy="8"
 // how far a finger is bent, in degrees: 0 = straight along the palm, about 180 = in the fist; taken in 3D, so moving or turning the hand does not change it
 function fingRead(h, p, w, dt, as) { const V = (a, b) => [w[b].x - w[a].x, w[b].y - w[a].y, w[b].z - w[a].z], len = v => Math.hypot(...v), palm = Math.max(1e-3, len(V(0, 9)));
   h.bend = FB.map((b, i) => { const u = V(0, b), t = V(b + 1, b + 3); return calmly(h.f, 'b' + i, Math.acos(clamp((u[0] * t[0] + u[1] * t[1] + u[2] * t[2]) / (len(u) * len(t) || 1), -1, 1)) / Math.PI, dt) * 180; });
-  h.gap = FB.map(b => len(V(4, b + 3)) / palm);
+  // thumb to fingertip, measured in the picture: the guessed depth is off by half a palm exactly when two fingertips meet. The 3D distance only rules out nonsense
+  const flat = (a, b) => Math.hypot((p[a].x - p[b].x) * as, p[a].y - p[b].y), size = Math.max(0.01, flat(0, 9), 1.45 * flat(5, 17));
+  h.gap = FB.map(b => len(V(4, b + 3)) / palm > 0.95 ? 9 : flat(4, b + 3) / size);
+  h.out = FB.map(b => len(V(b, b + 3)) / palm);   // fingertip to its own knuckle: short = folded into the palm
   // where each fingertip is in the picture: -1 left or bottom, 1 right or top; the ends are reached a little before the edge
   h.tip = FB.map((b, i) => [tipEnd(1 - 2 * calmly(h.f, 'tx' + i, p[b + 3].x, dt)), tipEnd(1 - 2 * calmly(h.f, 'ty' + i, p[b + 3].y, dt))]);
   h.tilt = calmly(h.f, 'r', clamp(Math.atan2(-(p[9].x - p[0].x) * as, p[0].y - p[9].y) / (Math.PI / 4), -2, 2), dt); }
@@ -2546,13 +2550,13 @@ function fingVals(m) { const h = CAM.st === 'on' ? CAM.hand : null; if (!h?.bend
   const up = h.bend.map((b, i) => { const hi = m.v.cal?.[i][0] ?? UP, lo = m.v.cal?.[i][1] ?? DOWN, x = clamp((lo - b) / (lo - hi) * 1.3 - 0.15); return x * x * (3 - 2 * x); });   // flat at both ends: fully up and fully down are easy to hold
   const mid = v => { const x = clamp(v, -1, 1); return Math.sign(x) * Math.max(0, Math.abs(x) - 0.12) / 0.88; };
   // a touch: the fingertip meets the thumb while the other fingers stay open; a thumb resting on fingers folded into the palm is not a touch
-  const T = m.tch ||= [0, 0, 0, 0]; let best = -1;
-  if (!h.lost) for (let i = 0; i < 4; i++) { const rest = up.filter((_, k) => k !== i).reduce((a, b) => a + b, 0) / 3; if (rest > 0.4 && h.bend[i] < BENT && h.gap[i] < (T[i] > 1 ? 0.45 : 0.28) && (best < 0 || h.gap[i] < h.gap[best])) best = i; }
+  const T = m.tch ||= [0, 0, 0, 0]; let best = -1, near = 9;
+  if (!h.lost) for (let i = 0; i < 4; i++) { const was = T[i] > 1, rest = up.filter((_, k) => k !== i).reduce((a, b) => a + b, 0) / 3, far = h.gap[i] - (was ? 0.08 : 0);
+    if (rest > 0.3 && h.out[i] > (was ? 0.5 : 0.58) && h.gap[i] < (was ? 0.4 : 0.28) && far < near) { best = i; near = far; } }
   for (let i = 0; i < 4; i++) T[i] = i === best ? T[i] + 1 : 0;
   const hit = T.map(t => t > 1);   // two pictures in a row, against flicker
   hit.forEach((t, i) => { if (T[i]) up[i] = 1; });   // the touching finger keeps its layer playing
   return { up, hit, pos: [mid((h.y - 0.5) / 0.32), mid((h.x - 0.5) / 0.32), mid(h.tilt)], tip: h.tip }; }
-const BENT = 125;   // degrees: folded further than this, the finger is in the palm, not reaching for the thumb
 function fingTap(m, i, on) { m.hits ||= [0, 0, 0, 0]; if (!!m.hits[i] === on) return; m.hits[i] = on ? 1 : 0; if (on) (m.hitT ||= [])[i] = performance.now(); m.A?.tap.port.postMessage({ i, on }); }
 function fingOut(m) { const q = m.fv = fingVals(m), a = 2 * iv(m, 'range'); if (q.hit) q.hit.forEach((t, i) => fingTap(m, i, t)); else if (m.tch) { m.tch = null; for (let i = 0; i < 4; i++) fingTap(m, i, false); }
   if (m.learn) fingLearn(m);
