@@ -148,6 +148,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .opts.bars button{min-width:0;flex:none;width:46px;max-width:none}
 .obj:not(.synced) .opts.bars button{opacity:.55}.obj:not(.synced) .opts.bars button.on{background:var(--mu);color:var(--fg)}
 .opts.four button{flex:none;width:50px;max-width:none}
+.opts.ways button{flex:none;width:88px;max-width:none}
 .opts.dirs button{flex:none;width:72px;max-width:none}
 .tb.live{background:#ff4f1f;color:#fff}
 @keyframes breathe{50%{box-shadow:0 0 0 7px rgba(255,79,31,.3)}}
@@ -991,7 +992,7 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
 const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'weave', 'noise', 'kick', 'snare', 'hat']],
-  ['control', ['env', 'lfo', 'dice', 'dial', 'slider']], ['shape', ['filter', 'amp']],
+  ['control', ['env', 'lfo', 'dice', 'hand', 'dial', 'slider']], ['shape', ['filter', 'amp']],
   ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'grains', 'looper', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
 D.clock.enc = ['bpm'];
@@ -1849,7 +1850,7 @@ function renderObj(m) {
   // tile actions: plain text buttons under the controls
   const acts = d.actions && h('div', 'acts'); if (acts) mid.append(acts);
   for (const a of d.actions || []) { const b = h('button', 'act', a.label); b.title = a.title; b.setAttribute('aria-label', a.title);
-    b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => a.run(m); acts.append(b); }
+    b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => a.run(m); acts.append(b); (m.actb ||= {})[a.label] = b; }
   if (d.outs?.length) { const c = h('div', 'io outs'); for (const p of d.outs) c.append(port(m, p, 'out', OUTL[p.id] || p.id)); bd.append(c); }
   el.append(h('button', 'del', '×'));
   el.style.left = m.x + 'px'; el.style.top = m.y + 'px';
@@ -2213,6 +2214,97 @@ D.weave = { name: 'Weave — two crooked melodies of different lengths, a hand t
     g.globalAlpha = 1; for (let i = 0; i < na; i++) { const on = s && s.a === i; disc(g, ...at(RA, i, na, 1), on ? 4 + 3 * pop : 3, on ? k2 : k1); }
     for (let i = 0; i < nb; i++) { const on = s && s.b === i; disc(g, ...at(RB, i, nb, -1), on ? 3.5 + 3 * pop : 2.5, on ? k2 : k1); } },
   press: m => ({ move: (dx, dy) => { nudge(m, 'open', dx / 200); nudge(m, 'drift', -dy / 150); } }) };
+/* ---------------- hand: the camera as a controller ---------------- */
+// One camera shared by all hand tiles. Two ways to read it, chosen on each tile:
+//   hand  = MediaPipe finds 21 points of a hand (in a worker, so the sound and the screen are not held up); how big the palm looks = how near it is
+//   light = how bright the whole view is: cover the camera and the value goes up. No recognition at all.
+// Frames are looked at and thrown away: nothing is stored or sent. The recogniser itself is downloaded once the camera is turned on in hand mode.
+const MP = { base: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', model: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' };
+const HANDW = `let lm; onmessage = async ({ data: d }) => {
+  if (d.base) { try { const V = await import(d.base + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(d.base + '/wasm');
+      lm = await V.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: d.model, delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 1 }); postMessage({ ready: 1 }); }
+    catch (e) { postMessage({ err: String(e?.message || e) }); } return; }
+  let r = null; try { r = lm.detectForVideo(d.img, d.t); } catch (e) {} d.img.close(); postMessage({ p: r?.landmarks?.[0] || null, w: r?.worldLandmarks?.[0] || null }); };`;
+const CAM = { st: 'off', ml: 'none', W: 64, H: 48, lum: 0, open: null, shut: null, hand: null };
+const camUsers = () => [...M.values()].filter(m => m.type === 'hand'), byLight = m => !!m.v.mode;
+async function camOn() { if (CAM.st !== 'off' && CAM.st !== 'err') return; CAM.st = 'ask'; CAM.err = ''; const mine = CAM.tok = {};
+  try { if (!navigator.mediaDevices?.getUserMedia) throw { name: 'none' };
+    const str = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } });
+    if (CAM.tok !== mine || !camUsers().length) { str.getTracks().forEach(t => t.stop()); if (CAM.tok === mine) CAM.st = 'off'; return; }
+    const v = CAM.v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = CAM.str = str; await v.play(); if (CAM.tok !== mine) return;
+    str.getVideoTracks()[0].onended = () => camOff();
+    const c = document.createElement('canvas'); c.width = CAM.W; c.height = CAM.H; CAM.cx = c.getContext('2d', { willReadFrequently: true });
+    CAM.st = 'on'; CAM.t0 = performance.now(); CAM.open = CAM.shut = null; CAM.tm = setInterval(camTick, 33); camNeed();
+  } catch (e) { if (CAM.tok !== mine) return; camOff(); CAM.st = 'err'; CAM.err = e.name === 'NotAllowedError' ? 'camera not allowed' : e.name === 'NotFoundError' || e.name === 'none' ? 'no camera found' : e.name === 'NotReadableError' ? 'camera is busy' : 'camera did not start'; } }
+function camOff() { CAM.tok = null; clearInterval(CAM.tm); CAM.str?.getTracks().forEach(t => t.stop()); if (CAM.v) CAM.v.srcObject = null; CAM.str = CAM.v = null; CAM.st = 'off';
+  CAM.wk?.terminate(); CAM.wk = null; CAM.ml = 'none'; CAM.hand = null; CAM.Y = null; for (const m of camUsers()) handOut(m); }
+// the recogniser is only fetched when a tile really wants it
+function camNeed() { if (CAM.st !== 'on' || CAM.wk || !camUsers().some(m => !byLight(m))) return;
+  CAM.ml = 'load'; CAM.busy = true; const url = URL.createObjectURL(new Blob([HANDW], { type: 'text/javascript' })), w = CAM.wk = new Worker(url);
+  const fail = () => { if (CAM.wk !== w) return; w.terminate(); CAM.wk = null; CAM.ml = 'err'; };
+  w.onerror = fail; w.onmessage = ({ data: d }) => { if (CAM.wk !== w) return; if (d.err) { console.warn('hand recogniser:', d.err); return fail(); } if (d.ready) CAM.ml = 'on'; else handSeen(d.p, d.w); CAM.busy = false; };
+  w.postMessage(MP); }
+function camTick() { const us = camUsers(); if (!us.length) return camOff(); const { v, cx, W, H } = CAM; if (!v || v.readyState < 2) return;
+  cx.save(); cx.translate(W, 0); cx.scale(-1, 1); cx.drawImage(v, 0, 0, W, H); cx.restore();   // mirrored: your right is right
+  const d = cx.getImageData(0, 0, W, H).data, Y = CAM.Y ||= new Float32Array(W * H); let s = 0; for (let i = 0; i < Y.length; i++) s += Y[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2];
+  CAM.lum = s / Y.length / 255;
+  if (CAM.open == null && performance.now() - CAM.t0 > 1500) { CAM.open = Math.max(CAM.lum, 0.06); CAM.shut = CAM.open * 0.25; }
+  if (CAM.ml === 'on' && !CAM.busy && us.some(m => !byLight(m))) { CAM.busy = true; const w = CAM.wk;
+    createImageBitmap(v).then(img => CAM.wk === w ? w.postMessage({ img, t: performance.now() }, [img]) : img.close(), () => { CAM.busy = false; }); }
+  for (const m of us) handOut(m); }
+// still hand = heavy smoothing, moving hand = almost none (the "one euro" filter)
+function calmly(o, k, x, dt) { const q = (o[k] ||= { x, v: 0 }), a = f => 1 / (1 + 1 / (2 * Math.PI * f * dt)); q.v += ((x - q.x) / dt - q.v) * a(1); q.x += (x - q.x) * a(1.2 + 5 * Math.abs(q.v)); return q.x; }
+function handSeen(p, w) { const now = performance.now(), o = CAM.hand; if (!p) { if (o) o.lost = true; return; }
+  const as = CAM.v ? CAM.v.videoWidth / CAM.v.videoHeight : 4 / 3, D2 = (a, b) => Math.hypot((p[a].x - p[b].x) * as, p[a].y - p[b].y), D3 = (a, b) => Math.hypot(w[a].x - w[b].x, w[a].y - w[b].y, w[a].z - w[b].z);
+  // a hand that comes back after a pause starts fresh instead of sliding from the old place
+  const h = !o || (o.lost && now - o.t > 400) ? { f: {} } : o, dt = clamp((now - (h.t || now - 33)) / 1000, 0.01, 0.2);
+  // palm length or palm width, whichever is less foreshortened by a tilt
+  h.size = Math.exp(calmly(h.f, 's', Math.log(Math.max(0.01, D2(0, 9), 1.45 * D2(5, 17))), dt));
+  h.x = calmly(h.f, 'x', 1 - (p[0].x + p[5].x + p[17].x) / 3, dt); h.y = calmly(h.f, 'y', 1 - (p[0].y + p[5].y + p[17].y) / 3, dt);
+  h.pinch = calmly(h.f, 'p', clamp(1 - (D3(4, 8) / Math.max(1e-3, D3(0, 9)) - 0.25) / 0.75), dt);
+  h.p = p; h.t = now; h.lost = false; CAM.hand = h; }
+const FAR = 0.13, NEAR = 0.6;   // palm size as a part of the picture height, until "set far" / "set near" are pressed
+// one end set by hand moves the untouched other end out of its way
+const farOf = m => m.v.far ?? Math.min(FAR, (m.v.near ?? 1) / 2), nearOf = m => m.v.near ?? Math.max(NEAR, (m.v.far ?? 0) * 2);
+function handNear(m) { if (CAM.st !== 'on') return 0;
+  if (byLight(m)) return CAM.open == null ? 0 : clamp((CAM.open - CAM.lum) / (CAM.open - CAM.shut));
+  const h = CAM.hand; if (!h) return 0; const a = Math.log(farOf(m)), b = Math.log(nearOf(m)); return clamp((Math.log(h.size) - a) / (b - a)); }
+// when the hand is lost everything stays where it was, like a knob you let go of
+function handOut(m) { const h = CAM.st === 'on' && !byLight(m) ? CAM.hand : null, sg = iv(m, 'way') ? -1 : 1, a = 2 * iv(m, 'range'), mid = v => clamp(v * 1.4 - 0.2) * 2 - 1;
+  const v = m.hv = [handNear(m) * sg * a, h ? mid(h.x) * a / 2 : 0, h ? mid(h.y) * a / 2 : 0, h ? h.pinch * a : 0];
+  if (m.A?.k) { const tc = 0.015 + 0.5 * Math.pow(iv(m, 'smooth'), 2), t = ctx.currentTime; v.forEach((x, i) => m.A.k[i].offset.setTargetAtTime(x, t, tc)); } }
+// calibration: hold the hand (or the light) at one end and press
+function handSet(m, end) { const L = byLight(m), h = CAM.hand; if (CAM.st !== 'on') return showToast('Turn the camera on first');
+  if (L ? CAM.open == null : !h || h.lost) return showToast(L ? 'One moment, the camera is starting' : 'Hold your hand in view while you press');
+  const o = L ? CAM : m.v, k = L ? (end ? 'shut' : 'open') : end ? 'near' : 'far', was = o[k], x = L ? CAM.lum : h.size;
+  const big = L ? (end ? CAM.open : x) : end ? x : (o.near ?? 9), small = L ? (end ? x : CAM.shut) : end ? (o.far ?? 0) : x;
+  if (big < small * 1.25) return showToast(L ? 'Light and dark are too close to each other' : 'Near and far are too close to each other');
+  o[k] = x; save(); handOut(m); showToast(L ? (end ? 'This is dark now' : 'This is light now') : end ? 'This is near now' : 'This is far now', () => { if (was == null) delete o[k]; else o[k] = was; save(); }); }
+Object.assign(LBL, { range: 'amount', smooth: 'smooth' }); Object.assign(OUTL, { near: 'near', side: 'left-right', high: 'up-down', pinch: 'pinch' });
+// a palm made of dots, while the camera is off
+const PALM = (x, y) => Math.hypot((x - 14) / 4.6, (y - 13.5) / 4.8) < 1 || [[10.5, 4.5], [13, 2.5], [15.5, 3], [18, 5]].some(([fx, fy]) => Math.abs(x - fx) < 0.9 && y > fy && y < 13) || Math.abs((x - 8) + (y - 11) * -0.75) < 1.2 && x > 5.5 && x < 11;
+const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
+D.hand = { name: 'Hand — move your hand to and from the camera to turn any knob · the picture never leaves your computer', w: 160, h: 122, cls: '',
+  params: { mode: { o: 2, v: 0 }, range: { min: 0, max: 1, v: 0.5, ...pct }, smooth: { min: 0, max: 1, v: 0.3, ...pct }, way: { o: 2, v: 0 } },
+  pin: ['range', 'smooth'], enc: ['range', 'smooth'], opts: { mode: ['hand', 'light'], way: ['near = more', 'near = less'] }, optCls: { mode: 'ways', way: 'ways' },
+  outs: [{ id: 'near', k: 'cv' }, { id: 'side', k: 'cv' }, { id: 'high', k: 'cv' }, { id: 'pinch', k: 'cv' }],
+  build(c, m) { const k = [0, 1, 2, 3].map(() => { const s = c.createConstantSource(); s.offset.value = 0; s.start(); return s; }); queueMicrotask(() => handOut(m));
+    return { nodes: k, k, outs: { near: [k[0]], side: [k[1]], high: [k[2]], pinch: [k[3]] }, set: { mode() {}, range() {}, smooth() {}, way() {} } }; },
+  actions: [{ label: 'camera on', title: 'Turn the camera on or off', run() { CAM.st === 'off' || CAM.st === 'err' ? camOn() : camOff(); } },
+    { label: 'set far', title: 'Hold your hand as far as you want to go and press: this is zero', run(m) { handSet(m, 0); } },
+    { label: 'set near', title: 'Hold your hand as near as you want to go and press: this is the most', run(m) { handSet(m, 1); } }],
+  // the picture as a grid of dots with the found hand drawn over it; the bar on the right is the value of "near"
+  draw(g, m, W, H, now) { const st = CAM.st, on = st === 'on', L = byLight(m), h = on && !L ? CAM.hand : null, cw = 5, X = 28, Yn = 20, y0 = 20, near = handNear(m), live = on && CAM.Y; if (m.el && on && !L && !CAM.wk && CAM.ml === 'none') camNeed();
+    const pc = `${Math.round(near * 100)}%`;
+    if (m.el) num(g, st === 'off' ? 'camera is off' : st === 'ask' ? 'allow the camera' : st === 'err' ? CAM.err : L ? (CAM.open == null ? 'keep view clear…' : `covered ${pc}`) : CAM.ml === 'load' ? 'loading, 12 MB…' : CAM.ml === 'err' ? 'no hand reader: use light' : !h ? 'show your hand' : h.lost ? `holding ${pc}` : `near ${pc}`, 0, 7, ink(m), 11, 'left');
+    for (let y = 0; y < Yn; y++) for (let x = 0; x < X; x++) { const i = Math.floor((y + 0.5) / Yn * CAM.H) * CAM.W + Math.floor((x + 0.5) / X * CAM.W), hot = !live && PALM(x, y), v = live ? CAM.Y[i] / 255 : (hot ? 0.75 : 0.12) + 0.1 * Math.sin(x * 0.5 + now / 900) * Math.cos(y * 0.6 - now / 1300);
+      g.globalAlpha = hot ? 1 : h ? 0.35 : 0.55; disc(g, x * cw + 2.5, y0 + y * cw + 2.5, 0.5 + 1.9 * Math.sqrt(Math.max(0, v)), hot ? O : ink(m)); }
+    if (h) { const P = i => [(1 - h.p[i].x) * X * cw, y0 + h.p[i].y * Yn * cw]; g.save(); g.beginPath(); g.rect(0, y0, X * cw, Yn * cw); g.clip(); g.globalAlpha = h.lost ? 0.35 : 1; g.strokeStyle = O; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); for (const b of BONES) b.forEach((i, n) => n ? g.lineTo(...P(i)) : g.moveTo(...P(i))); g.stroke();
+      if (h.pinch > 0.05) { g.strokeStyle = '#000'; g.lineWidth = 1 + 2 * h.pinch; g.beginPath(); g.moveTo(...P(4)); g.lineTo(...P(8)); g.stroke(); } for (const i of [4, 8]) disc(g, ...P(i), 3.5, '#000'); g.restore(); }
+    g.globalAlpha = 1; g.fillStyle = th(m).mu; g.fillRect(W - 12, y0, 10, Yn * cw); g.fillStyle = O; g.fillRect(W - 12, y0 + Yn * cw * (1 - near), 10, Yn * cw * near);
+    const say = (k, t) => { const b = m.actb?.[k]; if (b && b.textContent !== t) b.textContent = t; };
+    say('camera on', st === 'off' || st === 'err' ? 'camera on' : 'camera off'); say('set far', L ? 'set light' : 'set far'); say('set near', L ? 'set dark' : 'set near'); } };
 /* ---------------- WAV ---------------- */
 function wavHead(frames, sr, fl) { const by = fl ? 4 : 2, d = new DataView(new ArrayBuffer(44)), str = (o, t) => { for (let i = 0; i < 4; i++) d.setUint8(o + i, t.charCodeAt(i)); }, size = frames * 2 * by;
   str(0, 'RIFF'); d.setUint32(4, 36 + size, true); str(8, 'WAVE'); str(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, fl ? 3 : 1, true); d.setUint16(22, 2, true);
@@ -2392,7 +2484,7 @@ function load(data, fit) {
   clearAll(); let max = 0;
   for (const s of data.mods || []) { if (!D[s.type]) continue; addObj(s.type, s.x, s.y, s.v, s.id); max = Math.max(max, +String(s.id).slice(1) || 0); }
   nid = max + 1;
-  cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0])); for (const c of cables) wire(c, true);
+  cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0]) && (!c.t[1].startsWith('k:') || D[M.get(c.t[0]).type].params[c.t[1].slice(2)]));   // a knob that no longer exists takes no cable for (const c of cables) wire(c, true);
   if (data.view && !fit) Object.assign(view, data.view);
   applyView(); requestAnimationFrame(() => { if (fit) fitView(); drawCables(); }); save();
 }
