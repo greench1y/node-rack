@@ -24,11 +24,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #cables .hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 #cables.dim g{opacity:.3}
 #ctop .hov .w{stroke:#ff4f1f}#ctop .hov circle{fill:#ff4f1f}
+#cables g.drop .w{stroke:#ff4f1f;stroke-width:4.5;stroke-dasharray:2 9}#cables g.drop circle{fill:#ff4f1f}
 #cables g.sel .w{stroke:#ff4f1f;stroke-width:3.5}#cables g.sel circle{fill:#ff4f1f}
 #ctop .tmp{opacity:.85}
 #cdel{position:fixed;z-index:4;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#ff4f1f;color:#fff;font:700 16px/28px "Space Mono",monospace;box-shadow:0 0 0 3px #434a54}
 #cdel[hidden]{display:none}#cdel:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.patching #cables .hit{pointer-events:none}
 
 /* tile: one flat colour, big radius; knobs = solid circles with a tick */
 .obj{position:absolute;padding:14px;border-radius:28px;background:#000;cursor:grab}
@@ -1704,7 +1704,7 @@ function port(m, p, dir, label) { const w = h('div', 'pt ' + dir), j = jackEl0(m
   return w; }
 function jackEl0(m, p, dir) {
   const j = h('span', 'jack ' + dir); Object.assign(j.dataset, { mid: m.id, pid: p.id, dir, k: p.k });
-  j.style.setProperty('--k', p.c || (p.p ? pcol(m.type, p.p) : 'var(--fg)')); j.title = tipFor(m, p, dir); return j;
+  j.style.setProperty('--k', p.c || (p.p ? pcol(m.type, p.p) : 'var(--fg)')); j.title = tipFor(m, p, dir) + ' · drag, or double-click to carry a cable'; return j;
 }
 function showVal(m, id) {
   if (!drag || drag.m !== m) return; const k = D[m.type].params[id]; if (k.o) return;
@@ -1754,7 +1754,7 @@ function cableSvg(a, b, kind, i, col, side) {
   const d = cpath(a, b, side), w = Math.max(1.3, 2 * view.z), c = col || (kind === 'audio' ? '#ededeb' : '#9aa0a8'), r = 2.8 * view.z;
   const vis = `<path class="w" d="${d}" stroke="${c}" stroke-width="${w}"/>` +
     `<circle cx="${a[0]}" cy="${a[1]}" r="${r}" fill="${c}"/><circle cx="${b[0]}" cy="${b[1]}" r="${r}" fill="${c}"/>`;
-  return `<g${i != null ? ` data-i="${i}"${cables[i] === csel ? ' class="sel"' : ''}` : ' class="tmp"'}>${vis}${i != null ? `<path class="hit" d="${d}"/>` : ''}</g>`;
+  return `<g${i != null ? ` data-i="${i}"${cdrag?.over && cables[i] === cdrag.over ? ' class="drop"' : cables[i] === csel ? ' class="sel"' : ''}` : ' class="tmp"'}>${vis}${i != null ? `<path class="hit" d="${d}"/>` : ''}</g>`;
 }
 let cdrag = null, csel = null, hov = []; const CTG = document.getElementById('ctg'), cdel = document.getElementById('cdel');
 function selectCable(c) { csel = c; if (c) select(null); drawCables(); }
@@ -1804,7 +1804,38 @@ function grabJack(j, e) { e.preventDefault(); e.stopPropagation(); const { mid, 
   if (dir === 'in') { const c = [...cables].reverse().find(c => c.t[0] === mid && c.t[1] === pid);
     if (c) { removeCable(c); beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY); cdrag.orig = c; return; } }
   beginCable({ mid, pid, dir }, e.clientX, e.clientY); }
+// double-click a jack: a cable sticks to the pointer, no button held; the next click plugs it in (empty space or Esc drops it)
+let carryEnd = -1e9, carryAt = [0, 0];
+// where would the dragged cable land here: a jack, or a cable it would replace (jacks win; close to the start nothing happens)
+function landing(x, y) { const want = cdrag.dir === 'out' ? 'in' : 'out', el = document.elementFromPoint(x, y), hit = el?.closest('.jack'), moved = Math.hypot(x - cdrag.sx, y - cdrag.sy);
+  if (moved < 6) return {};
+  if (hit?.dataset.dir === want) return { j: hit };
+  if (cdrag.orig && moved < 40) return { slip: true };
+  const j = nearJack(x, y, 18 * Math.max(1, view.z), want); if (j) return { j };
+  const g = moved > 25 && el?.closest('#cables g[data-i]'), c = g ? cables[+g.dataset.i] : null;
+  return c && (cdrag.dir === 'out' ? c.f : c.t) + '' !== cdrag.mid + ',' + cdrag.pid ? { c } : {}; }
+// dropped on a cable: a source takes over its input, an input takes over its source; the old cable goes, undo brings it back
+function replaceCable(c) { if (!M.has(cdrag.mid) || !cables.includes(c)) return; const me = [cdrag.mid, cdrag.pid], orig = cdrag.orig;
+  const f = cdrag.dir === 'out' ? me : c.f, t = cdrag.dir === 'out' ? c.t : me, same = x => x.f + '' === f + '' && x.t + '' === t + '', had = cables.some(same);
+  removeCable(c); addCable(f, t);
+  showToast('Cable replaced', () => { if (!had) { const n = cables.find(same); if (n) removeCable(n); }
+    for (const o of [c, orig]) if (o && M.has(o.f[0]) && M.has(o.t[0])) addCable(o.f, o.t); }); }
+function plugInto(j) { if (!j || j.dataset.dir === cdrag.dir || !M.has(cdrag.mid)) return;
+  const o = cdrag.dir === 'out' ? cdrag : j.dataset, i = cdrag.dir === 'out' ? j.dataset : cdrag; addCable([o.mid, o.pid], [i.mid, i.pid]); }
+function endCarry(l) { endPatching(); if (l?.j) plugInto(l.j); else if (l?.c) replaceCable(l.c); carryAt = cdrag.pt; cdrag = null; carryEnd = performance.now(); drawCables(); }
+addEventListener('dblclick', e => {
+  if (cdrag || (performance.now() - carryEnd < 600 && Math.hypot(e.clientX - carryAt[0], e.clientY - carryAt[1]) < 12) || e.target.closest('#pal,#tb,#pmenu,#toast,#cdel,.del')) return;
+  const j = e.target.closest('.jack') || (!e.target.closest('.enc,button,canvas') ? nearJack(e.clientX, e.clientY) : null); if (!j) return;
+  e.stopPropagation(); beginCable(j.dataset, e.clientX, e.clientY); cdrag.carry = true; }, true);
 addEventListener('pointerdown', e => {
+  if (cdrag?.carry) { if (e.button) return;
+    if (e.target.closest('#pal,#tb,#pmenu')) return endCarry(null);   // the menus still work, the cable is let go
+    e.preventDefault(); e.stopPropagation();
+    cdrag.pt = [e.clientX, e.clientY]; endCarry(landing(e.clientX, e.clientY));
+    // this click only plugs the cable: it must not also press a button underneath
+    const eat = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true });
+    addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', eat, true), 0), { capture: true, once: true });
+    return; }
   if (e.button || e.target.closest('#pal,#tb,#pmenu,.del')) return;
   // a real control under the pointer wins unless the pointer is right on a jack
   const ctl = e.target.closest('.enc,button,canvas'), j = e.target.closest('.jack') || (!ctl ? nearJack(e.clientX, e.clientY) : null);
@@ -1851,7 +1882,7 @@ addEventListener('pointermove', e => {
     const nearIn = !a || (b && Math.hypot(b[0] - e.clientX, b[1] - e.clientY) <= Math.hypot(a[0] - e.clientX, a[1] - e.clientY));
     removeCable(c); nearIn ? beginCable({ mid: c.f[0], pid: c.f[1], dir: 'out' }, e.clientX, e.clientY) : beginCable({ mid: c.t[0], pid: c.t[1], dir: 'in' }, e.clientX, e.clientY);
     cdrag.orig = c; cdrag.sx = x0; cdrag.sy = y0; }
-  if (cdrag) { cdrag.pt = [e.clientX, e.clientY]; drawCables();
+  if (cdrag) { cdrag.pt = [e.clientX, e.clientY]; cdrag.over = landing(e.clientX, e.clientY).c; drawCables();
 }
   if (drag) {
     const dx = (e.clientX - drag.lx) * drag.s, dy = (e.clientY - drag.ly) * drag.s; drag.lx = e.clientX; drag.ly = e.clientY;
@@ -1863,13 +1894,11 @@ addEventListener('pointermove', e => {
     m.el.style.left = m.x + 'px'; m.el.style.top = m.y + 'px'; drawCables(); }
 });
 addEventListener('pointerup', e => {
-  if (cdrag) {
-    const want = cdrag.dir === 'out' ? 'in' : 'out', hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('.jack');
-    // a cable pulled out and let go close to where it was is a slip: it goes back, unless it was dropped right on another jack
-    const slip = cdrag.orig && Math.hypot(e.clientX - cdrag.sx, e.clientY - cdrag.sy) < 40, direct = hit?.dataset.dir === want ? hit : null;
-    const j = direct || (slip ? null : nearJack(e.clientX, e.clientY, 18 * Math.max(1, view.z), want)); endPatching();
-    if (j && j.dataset.dir !== cdrag.dir) { const o = cdrag.dir === 'out' ? cdrag : j.dataset, i = cdrag.dir === 'out' ? j.dataset : cdrag; addCable([o.mid, o.pid], [i.mid, i.pid]); }
-    else if (slip) addCable(cdrag.orig.f, cdrag.orig.t);
+  if (cdrag && !cdrag.carry) {
+    const l = landing(e.clientX, e.clientY), still = Math.hypot(e.clientX - cdrag.sx, e.clientY - cdrag.sy) < 6; endPatching();
+    if (l.j) plugInto(l.j); else if (l.c) replaceCable(l.c);
+    // a cable pulled out and let go close to where it was is a slip: it goes back
+    else if (cdrag.orig && (l.slip || still)) addCable(cdrag.orig.f, cdrag.orig.t);
     cdrag = null; drawCables();
   }
   if (drag) { const d = D[drag.m.type]; if (!drag.moved && d.click) d.click(drag.m, drag.x, drag.y, d.w, d.h); drag = null; valEl.style.display = 'none'; save(); }
@@ -1880,6 +1909,7 @@ world.addEventListener('dblclick', e => { const en = e.target.closest('.enc'); i
   const m = M.get(en.closest('.obj').dataset.mid), id = en.dataset.p; setVal(m, id, D[m.type].params[id].v); });
 addEventListener('keydown', e => {
   if (e.target !== document.body) return;
+  if (e.key === 'Escape' && cdrag?.carry) return endCarry(null);
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if ((e.key === 'Backspace' || e.key === 'Delete') && csel) { const c = csel; csel = null; removeCable(c); return; }
   if (e.key === 'Escape' && csel) return selectCable(null);
