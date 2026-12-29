@@ -254,6 +254,18 @@ const WORKLET = '(' + (function () {
     }
   });
 
+  // finger touches: a gate per finger. With a clock plugged in a touch waits for the next beat; it lasts as long as the finger is held
+  registerProcessor('nr-tap', class extends Base {
+    constructor() { super(); this.free = true; this.prev = false; this.want = [0, 0, 0, 0]; this.pend = [0, 0, 0, 0]; this.min = [0, 0, 0, 0]; }
+    msg(d) { if (d.free !== undefined) this.free = d.free; if (d.i !== undefined) { this.want[d.i] = d.on ? 1 : 0; if (d.on) this.pend[d.i] = 1; } }
+    process(i, o) { const c = i[0] && i[0][0], len = o[0][0].length;
+      for (let n = 0; n < len; n++) { const hi = (c ? c[n] : 0) > 0.5, up = hi && !this.prev; this.prev = hi;
+        for (let k = 0; k < 4; k++) { if (this.pend[k] && (this.free || up)) { this.pend[k] = 0; this.min[k] = Math.round(sampleRate * 0.05); this.on = this.on || []; this.on[k] = 1; }
+          if (this.min[k] > 0) this.min[k]--; else if (this.on && this.on[k] && !this.want[k]) this.on[k] = 0;
+          o[k][0][n] = this.on && this.on[k] ? 1 : 0; } }
+      return this.alive; }
+  });
+
   registerProcessor('nr-adsr', class extends Base {
     static get parameterDescriptors() {
       return ['a', 'd', 's', 'r'].map((name, k) => ({ name, defaultValue: [0.01, 0.2, 0.5, 0.4][k], automationRate: 'k-rate' }));
@@ -992,7 +1004,7 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
 const PAL = [['time', ['clock', 'steps', 'beats']], ['sound', ['osc', 'weave', 'noise', 'kick', 'snare', 'hat']],
-  ['control', ['env', 'lfo', 'dice', 'hand', 'dial', 'slider']], ['shape', ['filter', 'amp']],
+  ['control', ['env', 'lfo', 'dice', 'hand', 'fingers', 'dial', 'slider']], ['shape', ['filter', 'amp']],
   ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'grains', 'looper', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
 D.clock.enc = ['bpm'];
@@ -1516,7 +1528,7 @@ function syncEcho(m) { if (!m.el) return; let ck = null; for (const c of cables)
   if (T === m.syncT || (T && m.syncT && Math.abs(T / m.syncT - 1) < 0.0005)) return;
   m.syncT = T; m.el.classList.toggle('synced', !!T); applyVal(m, 'time', m.v.time); }
 // right away on any cable, tempo or note change (the draw loop only follows a tempo that is being modulated)
-function syncEchoes() { for (const m of M.values()) if (m.type === 'echo') syncEcho(m); else if (m.type === 'looper') syncLoop(m); else if (m.type === 'weave') syncWeave(m); }
+function syncEchoes() { for (const m of M.values()) if (m.type === 'echo') syncEcho(m); else if (m.type === 'looper') syncLoop(m); else if (m.type === 'weave') syncWeave(m); else if (m.type === 'fingers') syncTap(m); }
 // picking a note length with nothing plugged in runs the cable from the tempo tile by itself
 D.echo.pick = (m, id, i) => { setVal(m, id, i);
   if (!cables.some(c => c.t[0] === m.id && isSync(c))) { const ck = [...M.values()].find(x => x.type === 'clock'); if (ck) addCable([ck.id, 'x1'], [m.id, 'k:time']); } };
@@ -2226,7 +2238,7 @@ const HANDW = `let lm; onmessage = async ({ data: d }) => {
     catch (e) { postMessage({ err: String(e?.message || e) }); } return; }
   let r = null; try { r = lm.detectForVideo(d.img, d.t); } catch (e) {} d.img.close(); postMessage({ p: r?.landmarks?.[0] || null, w: r?.worldLandmarks?.[0] || null }); };`;
 const CAM = { st: 'off', ml: 'none', W: 64, H: 48, lum: 0, open: null, shut: null, hand: null };
-const camUsers = () => [...M.values()].filter(m => m.type === 'hand'), byLight = m => !!m.v.mode;
+const camUsers = () => [...M.values()].filter(m => m.type === 'hand' || m.type === 'fingers'), byLight = m => !!m.v.mode;
 async function camOn() { if (CAM.st !== 'off' && CAM.st !== 'err') return; CAM.st = 'ask'; CAM.err = ''; const mine = CAM.tok = {};
   try { if (!navigator.mediaDevices?.getUserMedia) throw { name: 'none' };
     const str = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } });
@@ -2262,7 +2274,7 @@ function handSeen(p, w) { const now = performance.now(), o = CAM.hand; if (!p) {
   h.size = Math.exp(calmly(h.f, 's', Math.log(Math.max(0.01, D2(0, 9), 1.45 * D2(5, 17))), dt));
   h.x = calmly(h.f, 'x', 1 - (p[0].x + p[5].x + p[17].x) / 3, dt); h.y = calmly(h.f, 'y', 1 - (p[0].y + p[5].y + p[17].y) / 3, dt);
   h.pinch = calmly(h.f, 'p', clamp(1 - (D3(4, 8) / Math.max(1e-3, D3(0, 9)) - 0.25) / 0.75), dt);
-  h.p = p; h.t = now; h.lost = false; CAM.hand = h; }
+  fingRead(h, p, w, dt, as); h.p = p; h.t = now; h.lost = false; CAM.hand = h; }
 const FAR = 0.13, NEAR = 0.6;   // palm size as a part of the picture height, until "set far" / "set near" are pressed
 // one end set by hand moves the untouched other end out of its way
 const farOf = m => m.v.far ?? Math.min(FAR, (m.v.near ?? 1) / 2), nearOf = m => m.v.near ?? Math.max(NEAR, (m.v.far ?? 0) * 2);
@@ -2270,7 +2282,7 @@ function handNear(m) { if (CAM.st !== 'on') return 0;
   if (byLight(m)) return CAM.open == null ? 0 : clamp((CAM.open - CAM.lum) / (CAM.open - CAM.shut));
   const h = CAM.hand; if (!h) return 0; const a = Math.log(farOf(m)), b = Math.log(nearOf(m)); return clamp((Math.log(h.size) - a) / (b - a)); }
 // when the hand is lost everything stays where it was, like a knob you let go of
-function handOut(m) { const h = CAM.st === 'on' && !byLight(m) ? CAM.hand : null, sg = iv(m, 'way') ? -1 : 1, a = 2 * iv(m, 'range'), mid = v => clamp(v * 1.4 - 0.2) * 2 - 1;
+function handOut(m) { if (m.type === 'fingers') return fingOut(m); const h = CAM.st === 'on' && !byLight(m) ? CAM.hand : null, sg = iv(m, 'way') ? -1 : 1, a = 2 * iv(m, 'range'), mid = v => clamp(v * 1.4 - 0.2) * 2 - 1;
   const v = m.hv = [handNear(m) * sg * a, h ? mid(h.x) * a / 2 : 0, h ? mid(h.y) * a / 2 : 0, h ? h.pinch * a : 0];
   if (m.A?.k) { const tc = 0.015 + 0.5 * Math.pow(iv(m, 'smooth'), 2), t = ctx.currentTime; v.forEach((x, i) => m.A.k[i].offset.setTargetAtTime(x, t, tc)); } }
 // calibration: hold the hand (or the light) at one end and press
@@ -2284,6 +2296,15 @@ Object.assign(LBL, { range: 'amount', smooth: 'smooth' }); Object.assign(OUTL, {
 // a palm made of dots, while the camera is off
 const PALM = (x, y) => Math.hypot((x - 14) / 4.6, (y - 13.5) / 4.8) < 1 || [[10.5, 4.5], [13, 2.5], [15.5, 3], [18, 5]].some(([fx, fy]) => Math.abs(x - fx) < 0.9 && y > fy && y < 13) || Math.abs((x - 8) + (y - 11) * -0.75) < 1.2 && x > 5.5 && x < 11;
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
+// what the camera sees as a grid of dots, with the found hand drawn over it
+function camPic(g, m, h, cw, X, Yn, y0, now) { const live = CAM.st === 'on' && CAM.Y;
+    for (let y = 0; y < Yn; y++) for (let x = 0; x < X; x++) { const i = Math.floor((y + 0.5) / Yn * CAM.H) * CAM.W + Math.floor((x + 0.5) / X * CAM.W), hot = !live && PALM(x * 28 / X, y), v = live ? CAM.Y[i] / 255 : (hot ? 0.75 : 0.12) + 0.1 * Math.sin(x * 0.5 + now / 900) * Math.cos(y * 0.6 - now / 1300);
+      g.globalAlpha = hot ? 1 : h ? 0.35 : 0.55; disc(g, x * cw + 2.5, y0 + y * cw + 2.5, 0.5 + 1.9 * Math.sqrt(Math.max(0, v)), hot ? O : ink(m)); }
+    if (h) { const P = i => [(1 - h.p[i].x) * X * cw, y0 + h.p[i].y * Yn * cw]; g.save(); g.beginPath(); g.rect(0, y0, X * cw, Yn * cw); g.clip(); g.globalAlpha = h.lost ? 0.35 : 1; g.strokeStyle = O; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); for (const b of BONES) b.forEach((i, n) => n ? g.lineTo(...P(i)) : g.moveTo(...P(i))); g.stroke();
+      if (m.type === 'hand' && h.pinch > 0.05) { g.strokeStyle = '#000'; g.lineWidth = 1 + 2 * h.pinch; g.beginPath(); g.moveTo(...P(4)); g.lineTo(...P(8)); g.stroke(); } for (const i of m.type === 'hand' ? [4, 8] : [4, 8, 12, 16, 20]) disc(g, ...P(i), 3.5, '#000'); g.restore(); }
+    g.globalAlpha = 1; }
+const camSays = () => CAM.st === 'off' ? 'camera is off' : CAM.st === 'ask' ? 'allow the camera' : CAM.st === 'err' ? CAM.err : CAM.ml === 'load' ? 'loading, 12 MB…' : '';
 D.hand = { name: 'Hand — move your hand to and from the camera to turn any knob · the picture never leaves your computer', w: 160, h: 122, cls: '',
   params: { mode: { o: 2, v: 0 }, range: { min: 0, max: 1, v: 0.5, ...pct }, smooth: { min: 0, max: 1, v: 0.3, ...pct }, way: { o: 2, v: 0 } },
   pin: ['range', 'smooth'], enc: ['range', 'smooth'], opts: { mode: ['hand', 'light'], way: ['near = more', 'near = less'] }, optCls: { mode: 'ways', way: 'ways' },
@@ -2294,17 +2315,63 @@ D.hand = { name: 'Hand — move your hand to and from the camera to turn any kno
     { label: 'set far', title: 'Hold your hand as far as you want to go and press: this is zero', run(m) { handSet(m, 0); } },
     { label: 'set near', title: 'Hold your hand as near as you want to go and press: this is the most', run(m) { handSet(m, 1); } }],
   // the picture as a grid of dots with the found hand drawn over it; the bar on the right is the value of "near"
-  draw(g, m, W, H, now) { const st = CAM.st, on = st === 'on', L = byLight(m), h = on && !L ? CAM.hand : null, cw = 5, X = 28, Yn = 20, y0 = 20, near = handNear(m), live = on && CAM.Y; if (m.el && on && !L && !CAM.wk && CAM.ml === 'none') camNeed();
+  draw(g, m, W, H, now) { const st = CAM.st, on = st === 'on', L = byLight(m), h = on && !L ? CAM.hand : null, cw = 5, X = 28, Yn = 20, y0 = 20, near = handNear(m); if (m.el && on && !L && !CAM.wk && CAM.ml === 'none') camNeed();
     const pc = `${Math.round(near * 100)}%`;
     if (m.el) num(g, st === 'off' ? 'camera is off' : st === 'ask' ? 'allow the camera' : st === 'err' ? CAM.err : L ? (CAM.open == null ? 'keep view clear…' : `covered ${pc}`) : CAM.ml === 'load' ? 'loading, 12 MB…' : CAM.ml === 'err' ? 'no hand reader: use light' : !h ? 'show your hand' : h.lost ? `holding ${pc}` : `near ${pc}`, 0, 7, ink(m), 11, 'left');
-    for (let y = 0; y < Yn; y++) for (let x = 0; x < X; x++) { const i = Math.floor((y + 0.5) / Yn * CAM.H) * CAM.W + Math.floor((x + 0.5) / X * CAM.W), hot = !live && PALM(x, y), v = live ? CAM.Y[i] / 255 : (hot ? 0.75 : 0.12) + 0.1 * Math.sin(x * 0.5 + now / 900) * Math.cos(y * 0.6 - now / 1300);
-      g.globalAlpha = hot ? 1 : h ? 0.35 : 0.55; disc(g, x * cw + 2.5, y0 + y * cw + 2.5, 0.5 + 1.9 * Math.sqrt(Math.max(0, v)), hot ? O : ink(m)); }
-    if (h) { const P = i => [(1 - h.p[i].x) * X * cw, y0 + h.p[i].y * Yn * cw]; g.save(); g.beginPath(); g.rect(0, y0, X * cw, Yn * cw); g.clip(); g.globalAlpha = h.lost ? 0.35 : 1; g.strokeStyle = O; g.lineWidth = 3; g.lineCap = g.lineJoin = 'round';
-      g.beginPath(); for (const b of BONES) b.forEach((i, n) => n ? g.lineTo(...P(i)) : g.moveTo(...P(i))); g.stroke();
-      if (h.pinch > 0.05) { g.strokeStyle = '#000'; g.lineWidth = 1 + 2 * h.pinch; g.beginPath(); g.moveTo(...P(4)); g.lineTo(...P(8)); g.stroke(); } for (const i of [4, 8]) disc(g, ...P(i), 3.5, '#000'); g.restore(); }
+    camPic(g, m, h, cw, X, Yn, y0, now);
     g.globalAlpha = 1; g.fillStyle = th(m).mu; g.fillRect(W - 12, y0, 10, Yn * cw); g.fillStyle = O; g.fillRect(W - 12, y0 + Yn * cw * (1 - near), 10, Yn * cw * near);
     const say = (k, t) => { const b = m.actb?.[k]; if (b && b.textContent !== t) b.textContent = t; };
     say('camera on', st === 'off' || st === 'err' ? 'camera on' : 'camera off'); say('set far', L ? 'set light' : 'set far'); say('set near', L ? 'set dark' : 'set near'); } };
+/* ---------------- fingers: one hand plays the whole track ---------------- */
+// Four fingers: how straight each one is (up = 1, curled into the palm = 0). The thumb only touches: thumb to a fingertip = a hit.
+// The place and tilt of the hand are three more slow controls. With no hand yet every finger counts as up, so a patch plays before the camera is on.
+const FN = ['index', 'middle', 'ring', 'pinky'], FB = [5, 9, 13, 17];
+// how far a finger is bent, in degrees: 0 = straight along the palm, about 180 = in the fist; taken in 3D, so moving or turning the hand does not change it
+function fingRead(h, p, w, dt, as) { const V = (a, b) => [w[b].x - w[a].x, w[b].y - w[a].y, w[b].z - w[a].z], len = v => Math.hypot(...v), palm = Math.max(1e-3, len(V(0, 9)));
+  h.bend = FB.map((b, i) => { const u = V(0, b), t = V(b + 1, b + 3); return calmly(h.f, 'b' + i, Math.acos(clamp((u[0] * t[0] + u[1] * t[1] + u[2] * t[2]) / (len(u) * len(t) || 1), -1, 1)) / Math.PI, dt) * 180; });
+  h.gap = FB.map(b => len(V(4, b + 3)) / palm);
+  h.tilt = calmly(h.f, 'r', clamp(Math.atan2(-(p[9].x - p[0].x) * as, p[0].y - p[9].y) / (Math.PI / 4), -2, 2), dt); }
+const UP = 35, DOWN = 120;   // degrees, until "learn my hand" is used
+function fingVals(m) { const h = CAM.st === 'on' ? CAM.hand : null; if (!h?.bend) return { idle: true, up: [...m.v.up], pos: [0, 0, 0] };
+  const up = h.bend.map((b, i) => { const hi = m.v.cal?.[i][0] ?? UP, lo = m.v.cal?.[i][1] ?? DOWN, x = clamp((lo - b) / (lo - hi) * 1.3 - 0.15); return x * x * (3 - 2 * x); });   // flat at both ends: fully up and fully down are easy to hold
+  const mid = v => { const x = clamp(v, -1, 1); return Math.sign(x) * Math.max(0, Math.abs(x) - 0.12) / 0.88; };
+  // a touch: the fingertip meets the thumb while the other fingers stay open; a thumb resting on fingers folded into the palm is not a touch
+  const T = m.tch ||= [0, 0, 0, 0]; let best = -1;
+  if (!h.lost) for (let i = 0; i < 4; i++) { const rest = up.filter((_, k) => k !== i).reduce((a, b) => a + b, 0) / 3; if (rest > 0.4 && h.bend[i] < BENT && h.gap[i] < (T[i] > 1 ? 0.45 : 0.28) && (best < 0 || h.gap[i] < h.gap[best])) best = i; }
+  for (let i = 0; i < 4; i++) T[i] = i === best ? T[i] + 1 : 0;
+  const hit = T.map(t => t > 1);   // two pictures in a row, against flicker
+  hit.forEach((t, i) => { if (T[i]) up[i] = 1; });   // the touching finger keeps its layer playing
+  return { up, hit, pos: [mid((h.y - 0.5) / 0.32), mid((h.x - 0.5) / 0.32), mid(h.tilt)] }; }
+const BENT = 125;   // degrees: folded further than this, the finger is in the palm, not reaching for the thumb
+function fingTap(m, i, on) { m.hits ||= [0, 0, 0, 0]; if (!!m.hits[i] === on) return; m.hits[i] = on ? 1 : 0; if (on) (m.hitT ||= [])[i] = performance.now(); m.A?.tap.port.postMessage({ i, on }); }
+function fingOut(m) { const q = m.fv = fingVals(m), a = 2 * iv(m, 'range'); if (q.hit) q.hit.forEach((t, i) => fingTap(m, i, t)); else if (m.tch) { m.tch = null; for (let i = 0; i < 4; i++) fingTap(m, i, false); }
+  if (m.learn) fingLearn(m);
+  if (m.A?.k) { const tc = 0.012 + 0.5 * Math.pow(iv(m, 'smooth'), 2), t = ctx.currentTime; [...q.up.map(x => x * a), ...q.pos.map(x => x * a / 2)].forEach((x, i) => m.A.k[i].offset.setTargetAtTime(x, t, tc)); } }
+// five seconds of opening and closing the hand teach the tile how far these fingers really go
+function fingLearn(m) { const L = m.learn, h = CAM.hand; if (CAM.st !== 'on') { m.learn = null; return; } if (h && !h.lost && h.t !== L.last) { L.last = h.t; L.b.push([...h.bend]); }
+  if (performance.now() < L.end) return; m.learn = null; if (L.b.length < 30) return showToast('I did not see your hand well, try again');
+  const was = m.v.cal, cal = FN.map((_, i) => { const s = L.b.map(b => b[i]).sort((a, b) => a - b), lo = s[Math.floor(s.length * 0.1)], hi = s[Math.floor(s.length * 0.9)]; return hi - lo > 35 ? [Math.round(lo + 4), Math.round(hi - 4)] : was?.[i] || [UP, DOWN]; });
+  m.v.cal = cal; save(); showToast('Learned your hand', () => { if (was) m.v.cal = was; else delete m.v.cal; save(); }); }
+function syncTap(m) { const free = !cables.some(c => c.t[0] === m.id && c.t[1] === 'clock'); if (m.A && free !== m.free) { m.free = free; m.A.tap.port.postMessage({ free }); } }
+Object.assign(OUTL, { index: 'index', middle: 'middle', ring: 'ring', pinky: 'pinky', tilt: 'tilt', t0: 'touch index', t1: 'touch middle', t2: 'touch ring', t3: 'touch pinky' });
+D.fingers = { name: 'Fingers — play with one hand: raise a finger to bring a sound in, move the hand to shape it, touch a fingertip with the thumb for a hit', w: 192, h: 214, cls: '',
+  params: { range: { min: 0, max: 1, v: 0.5, ...pct }, smooth: { min: 0, max: 1, v: 0.3, ...pct } }, init: v => { v.up = [1, 1, 1, 1]; },
+  pin: ['range', 'smooth'], enc: ['range', 'smooth'], ins: [{ id: 'clock', k: 'gate' }],
+  outs: [...FN.map(id => ({ id, k: 'cv' })), { id: 'high', k: 'cv' }, { id: 'side', k: 'cv' }, { id: 'tilt', k: 'cv' }, ...FN.map((_, i) => ({ id: 't' + i, k: 'gate' }))],
+  build(c, m) { const k = Array.from({ length: 7 }, () => { const s = c.createConstantSource(); s.offset.value = 0; s.start(); return s; }), tap = wk(c, 'nr-tap', { ni: 1, no: 4 }); m.free = null; m.hits = null; queueMicrotask(() => { fingOut(m); syncTap(m); });
+    const outs = {}; FN.forEach((id, i) => { outs[id] = [k[i]]; outs['t' + i] = [tap, i]; }); outs.high = [k[4]]; outs.side = [k[5]]; outs.tilt = [k[6]];
+    return { nodes: [...k, tap], k, tap, ins: { clock: [tap, 0] }, outs, set: { range() { fingOut(m); }, smooth() {} } }; },
+  actions: [{ label: 'camera on', title: 'Turn the camera on or off', run() { CAM.st === 'off' || CAM.st === 'err' ? camOn() : camOff(); } },
+    { label: 'learn my hand', title: 'Press, then open and close your hand for five seconds', run(m) { if (CAM.st !== 'on' || CAM.ml !== 'on') return showToast('Turn the camera on first'); m.learn = { b: [], end: performance.now() + 5000 }; } }],
+  // without a hand in view the four columns are buttons: tap a column to raise or drop the finger, tap the dot under it for a hit
+  click(m, x, y, W) { if (!m.fv?.idle || y < 144) return; const i = clamp(Math.floor(x / (W / 4)), 0, 3); if (y > 194) { fingTap(m, i, true); setTimeout(() => fingTap(m, i, false), 150); } else { m.v.up[i] = m.v.up[i] ? 0 : 1; fingOut(m); save(); } },
+  draw(g, m, W, H, now) { const st = CAM.st, on = st === 'on', h = on ? CAM.hand : null, q = m.fv || { up: m.v.up || [1, 1, 1, 1] }; if (m.el && on && !CAM.wk && CAM.ml === 'none') camNeed(); if (m.el && !on && !m.fv) fingOut(m);
+    if (m.el) num(g, camSays() || (m.learn ? `open and close… ${Math.ceil((m.learn.end - now) / 1000)}` : CAM.ml === 'err' ? 'hand reader did not load' : !h ? 'show your hand' : h.lost ? 'holding' : 'playing'), 0, 7, ink(m), 11, 'left');
+    camPic(g, m, h, 6, 32, 20, 18, now);
+    const cw = W / 4; FN.forEach((n, i) => { const x = i * cw + 3, w = cw - 6, y = 144, hh = 46, u = q.up[i], hot = m.hits?.[i] || now - (m.hitT?.[i] || -1e9) < 160;
+      g.fillStyle = th(m).mu; g.fillRect(x, y, w, hh); g.fillStyle = O; g.fillRect(x, y + hh * (1 - u), w, hh * u); num(g, n, x + w / 2, y + hh / 2 + 1, '#000', 10, 'center');
+      disc(g, x + w / 2, y + hh + 13, hot ? 8 : 5, hot ? O : ink(m)); });
+    const b = m.actb?.['camera on'], t = st === 'off' || st === 'err' ? 'camera on' : 'camera off'; if (b && b.textContent !== t) b.textContent = t; } };
 /* ---------------- WAV ---------------- */
 function wavHead(frames, sr, fl) { const by = fl ? 4 : 2, d = new DataView(new ArrayBuffer(44)), str = (o, t) => { for (let i = 0; i < 4; i++) d.setUint8(o + i, t.charCodeAt(i)); }, size = frames * 2 * by;
   str(0, 'RIFF'); d.setUint32(4, 36 + size, true); str(8, 'WAVE'); str(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, fl ? 3 : 1, true); d.setUint16(22, 2, true);
@@ -2484,7 +2551,8 @@ function load(data, fit) {
   clearAll(); let max = 0;
   for (const s of data.mods || []) { if (!D[s.type]) continue; addObj(s.type, s.x, s.y, s.v, s.id); max = Math.max(max, +String(s.id).slice(1) || 0); }
   nid = max + 1;
-  cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0]) && (!c.t[1].startsWith('k:') || D[M.get(c.t[0]).type].params[c.t[1].slice(2)]));   // a knob that no longer exists takes no cable for (const c of cables) wire(c, true);
+  cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0]) && (!c.t[1].startsWith('k:') || D[M.get(c.t[0]).type].params[c.t[1].slice(2)]));   // a knob that no longer exists takes no cable
+  for (const c of cables) wire(c, true);
   if (data.view && !fit) Object.assign(view, data.view);
   applyView(); requestAnimationFrame(() => { if (fit) fitView(); drawCables(); }); save();
 }
@@ -2661,6 +2729,31 @@ const PRESETS = [
       'o1.x2 > o10.clock', 'o10.pitch > o11.notes', 'o10.gate > o12.gate', 'o11.out > o13.in', 'o12.env > o13.k:cutoff', 'o2.first > o16.hit', 'o16.out > o13.k:res', 'o13.out > o14.in', 'o12.env > o14.ctl', 'o14.out > o15.in', 'o15.out > o23.in2',
       'o1.x2 > o17.clock', 'o1.x2 > o18.clock', 'o17.gate > o19.hit', 'o18.gate > o20.hit', 'o1.x4 > o21.hit', 'o1.x4 > o22.hit', 'o22.out > o21.k:decay',
       'o19.out > o23.in3', 'o20.out > o23.in4', 'o21.out > o23.in5', 'o23.out > o24.in'] },
+  { id: 'onehand', name: 'one hand', note: '118 bpm · turn the camera on and play the track with one hand. Fingers: kick, bass, melody, drums. Up-down: bright, left-right: space, tilt: dirt. Touch the thumb: new melody, new bass, freeze, riser',
+    mods: [['o1', 'clock', { bpm: 118 }], ['o2', 'fingers', { range: 0.67, smooth: 0.25 }],
+      // index: kick · pinky: snare and hats
+      ['o3', 'beats', { pat: [[1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], [0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1]] }],
+      ['o4', 'kick', { pitch: 48, decay: 0.35, sweep: 0.5, drive: 0.25 }], ['o27', 'gain', { level: 0.45 }], ['o5', 'snare', { pitch: 185, decay: 0.16, snappy: 0.7, vol: 1 }], ['o6', 'hat', { pitch: 0.65, decay: 0.05, vol: 0.65 }],
+      // middle: bass, root and fifth around the kick
+      ['o7', 'steps', { s0: 0, s1: 0, s2: 0, s3: 12, s4: 0, s5: 0, s6: 7, s7: 10, s8: 0, s9: 0, s10: 0, s11: 12, s12: 0, s13: -2, s14: 7, s15: 3, on: [0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0] }],
+      ['o8', 'osc', { freq: 55, wave: 2 }], ['o9', 'env', { a: 0.004, d: 0.2, s: 0.25, r: 0.1 }], ['o10', 'filter', { cutoff: 220, res: 4 }], ['o11', 'amp', { level: 0 }],
+      // ring: the woven melody, through an echo and grains that a touch freezes
+      ['o12', 'weave', { root: 110, drift: 0.3, open: 0.55, choir: 0.45, tail: 0.35, pair: 1, mood: 0, seed: 11 }], ['o13', 'echo', { time: 0.38, note: 5, fb: 0.5, mix: 0.3 }], ['o14', 'grains', { size: 0.2, dens: 16, spread: 0.6, pitch: 0, mix: 0.35 }], ['o28', 'gain', { level: 1.2 }],
+      // always there, very quiet: root and fifth, so a fist is a pause and not the end
+      ['o15', 'osc', { freq: 110, wave: 1 }], ['o16', 'osc', { freq: 165, wave: 1 }], ['o17', 'chorus', { rate: 0.2, depth: 0.7, mix: 0.6 }],
+      // the riser: hold the thumb on the pinky
+      ['o18', 'noise', { level: 0.9 }], ['o19', 'env', { a: 2, d: 0.5, s: 1, r: 0.6 }], ['o20', 'filter', { cutoff: 250, res: 4 }], ['o21', 'amp', { level: 0 }],
+      ['o22', 'mixer', { l1: 0, l2: 0, l3: 0, l4: 0, l5: 0.06, l6: 1 }],
+      // the whole track goes through these three: dirt, brightness, space
+      ['o23', 'drive', { drive: 1.2, tone: 9000 }], ['o24', 'filter', { cutoff: 4000, res: 1 }], ['o25', 'space', { size: 5, mix: 0.18 }], ['o26', 'out', { vol: 0.6 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.x4 > o3.clock', 'o1.x4 > o7.clock', 'o1.x4 > o12.clock',
+      'o3.r0 > o4.hit', 'o3.r1 > o5.hit', 'o3.r2 > o6.hit', 'o4.out > o27.in', 'o27.out > o22.in1', 'o5.out > o22.in4', 'o6.out > o22.in4',
+      'o7.pitch > o8.notes', 'o7.gate > o9.gate', 'o8.out > o10.in', 'o9.env > o10.k:cutoff', 'o10.out > o11.in', 'o9.env > o11.ctl', 'o11.out > o22.in2',
+      'o12.out > o13.in', 'o1.x1 > o13.k:time', 'o13.out > o14.in', 'o14.out > o28.in', 'o28.out > o22.in3', 'o15.out > o17.in', 'o16.out > o17.in', 'o17.out > o22.in5',
+      'o18.out > o20.in', 'o19.env > o20.k:cutoff', 'o20.out > o21.in', 'o19.env > o21.ctl', 'o21.out > o22.in6',
+      'o2.index > o22.k:l1', 'o2.middle > o22.k:l2', 'o2.ring > o22.k:l3', 'o2.pinky > o22.k:l4',
+      'o2.t0 > o12.dice', 'o2.t1 > o7.rhythm', 'o2.t2 > o14.k:freeze', 'o2.t3 > o19.gate',
+      'o2.tilt > o23.k:drive', 'o2.high > o24.k:cutoff', 'o2.side > o25.k:mix', 'o22.out > o23.in', 'o23.out > o24.in', 'o24.out > o25.in', 'o25.out > o26.in'] },
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
