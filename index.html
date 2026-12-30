@@ -147,6 +147,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #takes .dl:hover span:last-child,#takes .dl:focus-visible span:last-child{color:#444}
 #takes p{margin:12px 4px 2px;color:#b4bac2}
 .acts{display:flex;gap:6px;justify-content:center}
+.opts.obj6 button{flex:1 1 auto;max-width:none;padding:0 7px}
 .opts.bars button{min-width:0;flex:none;width:46px;max-width:none}
 .obj:not(.synced) .opts.bars button{opacity:.55}.obj:not(.synced) .opts.bars button.on{background:var(--mu);color:var(--fg)}
 .opts.four button{flex:none;width:50px;max-width:none}
@@ -517,6 +518,58 @@ const WORKLET = '(' + (function () {
       return this.alive;
     }
   });
+  // a thing that rings: every object is a set of vibrations ("modes"), each with its own pitch, length and shape.
+  // Where you strike decides which of them wake up. Three voices, so a new note does not bend the one still ringing
+  const BESS = (m, x) => { let s = 0; for (let k = 0; k < 32; k++) { const t = (k + 0.5) * Math.PI / 32; s += Math.cos(m * t - x * Math.sin(t)); } return s / 32; };
+  const FREE = (n, u) => { const b = (n + 0.5) * Math.PI, sg = (Math.cosh(b) - Math.cos(b)) / (Math.sinh(b) - Math.sin(b)); return (Math.cosh(b * u) + Math.cos(b * u) - sg * (Math.sinh(b * u) + Math.sin(b * u))) / 2; };
+  // u, v = 0..1 across and up; every entry: [pitch ratio, shape(u, v)]
+  const BODIES = [
+    { t: 2.6, hf: 0.7, tilt: 0.9, L: [0.21, 0.4], R: [0.83, 0.6], modes: Array.from({ length: 24 }, (_, i) => { const k = i + 1; return [k * Math.sqrt(1 + 0.00025 * k * k), (u, v) => Math.sin(k * Math.PI * u) * k ** (0.9 * (v - 0.6))]; }) },   // up = a hard pick, down = a soft thumb
+    // bar: bending, and twisting when struck off the middle line
+    { t: 0.9, hf: 0.9, tilt: 0.8, L: [0.04, 0.3], R: [0.96, 0.8], modes: [...[1, 2, 3, 4, 5, 6, 7].map(n => [((n + 0.5) / 1.5) ** 2, u => FREE(n, n > 4 ? Math.min(u, 1 - u) : u) * (n > 4 && n % 2 === 0 && u > 0.5 ? -1 : 1)]), ...[1, 2, 3, 4, 5, 6].map(k => [1.83 * k, (u, v) => 0.9 * Math.cos(k * Math.PI * u) * (2 * v - 1)])] },
+    { t: 2.2, hf: 0.8, tilt: 0.55, L: [0.17, 0.27], R: [0.79, 0.68], modes: (() => { const a = []; for (let m = 1; m < 8; m++) for (let n = 1; n < 7; n++) a.push([(m * m + 1.87 * n * n) / 2.87, (u, v) => Math.sin(m * Math.PI * u) * Math.sin(n * Math.PI * v)]); return a.sort((x, y) => x[0] - y[0]).slice(0, 24); })() },
+    // bell: v is the height, the lip is at the bottom; the hum sits an octave under the note
+    { t: 5, hf: 0.6, tilt: 0.45, L: [0.2, 0.1], R: [0.85, 0.2], modes: [[0.5, 0], [0.503, 0], [1, 0.1], [1.004, 0.1], [1.19, 0.2], [1.196, 0.2], [1.5, 0.45], [2, 0.1], [2.01, 0.1], [2.51, 0.5], [2.66, 0.55], [3.01, 0.2], [3.03, 0.2], [4.1, 0.6], [4.17, 0.15], [5.43, 0.15], [6.79, 0.6], [8.21, 0.2], [9.6, 0.5], [11.1, 0.3]].map(([r, h], i) => { const q = 2 + (i >> 1), odd = i & 1; return [r, (u, v) => (odd ? Math.sin : Math.cos)(q * Math.PI * (u - 0.35)) * (0.25 + 0.75 * Math.abs(Math.cos((v - h) * Math.PI * (0.5 + i * 0.09))))]; }) },
+    // drum: a round skin
+    { t: 0.42, hf: 0.95, tilt: 0.5, L: [0.3, 0.42], R: [0.66, 0.7], modes: [[0, 2.405], [1, 3.832], [2, 5.136], [0, 5.52], [3, 6.38], [1, 7.016], [4, 7.588], [2, 8.417], [0, 8.654], [5, 8.771], [3, 9.761], [1, 10.173], [4, 11.065], [2, 11.62], [0, 11.792], [3, 13.015]].map(([m, j], i) => [j / 2.405, (u, v) => { const x = 2 * u - 1, y = 2 * v - 1, r = Math.min(0.97, Math.hypot(x, y)); return BESS(m, j * r) * Math.cos(m * (Math.atan2(y, x) - 0.6 * (i % 3))) * (m ? 1.8 : 1); }]) },
+    // tube closed at one end: only odd steps, a hollow sound; the even ones leak in off the middle line
+    { t: 0.55, hf: 0.95, tilt: 1.1, L: [0.05, 0.4], R: [0.3, 0.6], modes: Array.from({ length: 18 }, (_, i) => { const k = i + 1, odd = k & 1; return [k * (1 + 0.0012 * k), (u, v) => Math.cos(k * Math.PI * u / 2) * (odd ? 1 : 0.7 * Math.abs(2 * v - 1))]; }) },
+  ];
+  registerProcessor('nr-body', class extends Drum {
+    static get parameterDescriptors() { return [['body', 1], ['bpitch', 220], ['rez', 0.5], ['open', 0.5], ['bend', 0.5], ['px', 0.3], ['py', 0.6], ['vol', 1]].map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })); }
+    constructor() { super(); const N = 24; this.V = [0, 1, 2].map(() => ({ re: new Float64Array(N), im: new Float64Array(N), c: new Float64Array(N), s: new Float64Array(N), g: new Float64Array(N), o: 0, live: 0, f: -1 })); this.a = new Float64Array(N); this.l = new Float64Array(N); this.r = new Float64Array(N); this.w = new Float64Array(N); this.v = 0; this.key = ''; this.pk = ''; this.since = 1e9; this.nt = 0; this.ex = 0; this.el = 1; this.G = 1; this.nb = 0; this.sx = [0, 0]; this.hp = 0; this.big = 0; }
+    msg(d) { if (d === 'tap') this.want = 1; }
+    tune(v, B, f0, rez, open, bend) { const sr = sampleRate, k = 2 ** ((rez - 0.5) * 7), T = B.t * k; B.modes.forEach(([r0], i) => {
+        // below the middle the pitches slide towards a clean row of overtones, above it they spread apart
+        const clean = r0 < 0.75 ? 0.5 : Math.round(r0), q = (0.5 - bend) * 2, r = q > 0 ? r0 + (clean - r0) * q : r0 ** (1 - q * 0.45) * (1 - q * 0.06 * Math.sin(i * 2.4)), f = f0 * r;
+        const t = Math.max(0.004, T / (r ** (B.hf * (1.5 - open))) / (1 + (f / 9000) ** 2 * (1.4 - open))), R = f < sr * 0.45 ? Math.exp(-6.9 / (t * sr)) : 0, w = 2 * Math.PI * f / sr;
+        v.c[i] = R * Math.cos(w); v.s[i] = R * Math.sin(w); v.g[i] = R ? 0.5 * (1 - R) ** 0.55 : 0; }); }
+    process(i, o, p) { const hit = i[0] && i[0][0], x = i[1] && i[1][0], nt = i[2] && i[2][0], L = o[0][0], Rr = o[0][1], sr = sampleRate, one = k => p[k][0], c01 = v => Math.min(1, Math.max(0, v));
+      const b = Math.min(5, Math.max(0, Math.round(one('body')))), B = BODIES[b], n0 = B.modes.length, f0 = Math.max(16, one('bpitch')), rez = c01(one('rez')), open = c01(one('open')), bend = c01(one('bend')), px = c01(one('px')), py = c01(one('py')), vol = one('vol');
+      const pk = `${b} ${px.toFixed(3)} ${py.toFixed(3)} ${open.toFixed(2)}`;
+      if (pk !== this.pk) { if (this.b !== b) { this.b = b; for (const v of this.V) { v.re.fill(0); v.im.fill(0); } } this.pk = pk; const u = 0.02 + 0.96 * px, w = 0.02 + 0.96 * py; let e = 0; B.modes.forEach(([r, sh], k) => { this.a[k] = sh(u, w); this.l[k] = sh(...B.L); this.r[k] = sh(...B.R); this.w[k] = Math.max(0.5, r) ** (-B.tilt * (1.7 - 1.4 * open)); e += Math.abs(this.a[k] * this.w[k]) * (Math.abs(this.l[k]) + Math.abs(this.r[k])) / 2; }); this.nrm = 0.9 / Math.max(0.9, e); }
+      const key = `${b} ${f0.toFixed(2)} ${rez.toFixed(3)} ${open.toFixed(2)} ${bend.toFixed(3)}`; if (key !== this.key) { this.key = key; for (const v of this.V) v.f = -1; }
+      // without strikes the object follows the notes by itself
+      const now = nt ? nt[127] : 0; if (this.since > 1.5 * sr && Math.abs(now - this.V[this.v].o) > 0.002) { this.V[this.v].o = now; this.V[this.v].f = -1; }
+      for (const v of this.V) if (v.f < 0) { v.f = 1; this.tune(v, B, f0 * 2 ** v.o, rez, open, bend); }
+      const E = this.E ||= new Float64Array(128), X = this.X ||= new Float64Array(128); E.fill(0); L.fill(0); if (Rr) Rr.fill(0);
+      let at = this.want ? 0 : -1; if (this.want) { this.want = 0; this.t = 0; this.port.postMessage(1); }
+      for (let n = 0; n < 128; n++) { if (this.trig(hit, n) && at < 0) at = n;
+        if (n === at) { const q = nt ? nt[n] : 0; let v = this.V[this.v]; if (Math.abs(q - v.o) > 0.002) { this.v = (this.v + 1) % 3; v = this.V[this.v]; v.o = q; v.re.fill(0); v.im.fill(0); this.tune(v, B, f0 * 2 ** q, rez, open, bend); } this.ex = 0; this.on = this.v; const T = sr / (f0 * 2 ** q); this.el = Math.max(3, T * 0.8 * 0.035 ** open); this.since = 0; v.live = 1; }
+        if (this.ex < this.el && this.since < 1e9) { const m = 0.5 - 0.5 * Math.cos(2 * Math.PI * (this.ex + 0.5) / this.el); E[n] = m / this.el * 2 * (1 + 0.35 * open * (Math.random() * 2 - 1)); this.ex++; }
+        X[n] = x ? x[n] : 0; if (X[n]) this.nb = 1; this.since++; }
+      const inp = this.nb && x, W = this.act ||= new Float32Array(8); if (inp) this.V[this.v].live = 1;
+      for (let q = 0; q < 3; q++) { const v = this.V[q]; if (!v.live) continue; const cur = q === this.v; let top = 0;
+        for (let k = 0; k < n0; k++) { const c = v.c[k], s = v.s[k], ga = cur ? this.a[k] * this.w[k] * this.nrm : 0, gi = cur && inp ? v.g[k] * (0.35 + 0.65 * Math.abs(this.a[k])) * Math.sqrt(this.w[k]) * 3 : 0, l = this.l[k], r = this.r[k]; let re = v.re[k], im = v.im[k]; if (!c && !s) continue;
+          for (let n = 0; n < 128; n++) { const y = E[n] * ga + X[n] * gi, a = re * c - im * s + y; im = re * s + im * c; re = a; L[n] += im * l; if (Rr) Rr[n] += im * r; }
+          v.re[k] = re; v.im[k] = im; const e = Math.abs(re) + Math.abs(im); if (e > top) top = e; if (cur && k < 8) W[k] = Math.max(W[k], Math.hypot(re, im)); }
+        if (!(top < 50)) { v.re.fill(0); v.im.fill(0); } if (top < 2e-5 && !(cur && (inp || this.since < 4096))) { v.live = 0; v.re.fill(0); v.im.fill(0); } }
+      // a tone right on a resonance can grow twenty times louder: turn it down smoothly instead of clipping
+      const rel = 1 - Math.exp(-1 / (0.25 * sr)); let pk2 = 0; for (let n = 0; n < 128; n++) pk2 = Math.max(pk2, Math.abs(L[n]), Rr ? Math.abs(Rr[n]) : 0); const want = Math.min(1, 0.85 / Math.max(1e-9, pk2 * 1.3)), g0 = this.G; this.G = want < g0 ? want : g0 + (want - g0) * Math.min(1, rel * 128);
+      for (let n = 0; n < 128; n++) { const g = 1.3 * vol * (g0 + (this.G - g0) * Math.min(1, n / 32)); L[n] = Math.tanh(L[n] * g); if (Rr) Rr[n] = Math.tanh(Rr[n] * g); }
+      if (++this.hp >= 6) { this.hp = 0; const e = Math.max(...W); if (e > 1e-4 || this.big) this.port.postMessage({ w: Array.from(W) }); this.big = e > 1e-4; W.fill(0); }
+      return this.alive; }
+  });
   registerProcessor('nr-snare', class extends Drum {
     static get parameterDescriptors() { return [
       { name: 'tone', defaultValue: 180, automationRate: 'k-rate' }, { name: 'decay', defaultValue: 0.25, automationRate: 'k-rate' },
@@ -870,7 +923,7 @@ function tapper(c, dest, idx = 0) { const k = c.createConstantSource(); k.offset
 const C = { blue: '#2f7bff', green: '#22c865', white: '#f2f2f2', orange: '#ff5a1f', yellow: '#ffd23f', cyan: '#46d3e6',
   pink: '#ff7aa8', purple: '#2f7bff', red: '#ff5a1f', dim: '#262626', bg: '#000' };
 const E = [C.blue, C.green, C.white, C.orange];
-const pcol = (t, id) => { const gr = D[t].rows?.flat().find(g => g[2].includes(id)); if (gr) return TH[D[t].th].E[gr[1]]; const T = TH[D[t].th], i = (D[t].enc || []).indexOf(id); return i < 0 ? '#9aa0a8' : T.E[i % T.E.length]; };
+const pcol = (t, id) => { const gr = D[t].rows?.flat().find(g => g[2].includes(id)); if (gr) return TH[D[t].th].E[gr[1]]; const T = TH[D[t].th], i = (D[t].enc || []).indexOf(id); return i < 0 ? t === 'body' ? '#000' : '#9aa0a8' : T.E[i % T.E.length]; };
 const KCOL = { audio: '#ededeb', cv: '#9aa0a8', gate: '#9aa0a8' };
 const ROWC = [C.orange, C.yellow, C.cyan];   // kick, snare, hat — the grid rows use the drums' own colors
 function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
@@ -1196,7 +1249,7 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
   press: m => ({ move: (dx, dy) => nudge(m, 'vol', -dy / 150) }) };
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
-const PAL = [['time', ['clock', 'steps', 'beats', 'listen']], ['sound', ['osc', 'weave', 'noise', 'kick', 'snare', 'hat']],
+const PAL = [['time', ['clock', 'steps', 'beats', 'listen']], ['sound', ['osc', 'weave', 'noise', 'body', 'kick', 'snare', 'hat']],
   ['control', ['env', 'lfo', 'dice', 'hand', 'fingers', 'dial', 'slider']], ['shape', ['filter', 'amp']],
   ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'grains', 'looper', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
@@ -2053,7 +2106,7 @@ function renderObj(m) {
       const e = h('div', 'enc', '<b></b>'); e.dataset.p = id; e.style.setProperty('--c', c); e.style.setProperty('--tk', lumDark(c) ? '#fff' : '#000');
       e.title = (LBL[id] || id) + ' — drag up/down, double-click resets'; m.enc[id] = e;
       top.append(e); col.append(top, h('span', 'kl', LBL[id] || id)); if (val) col.append(m.kv[id] = h('span', 'kv')); row.append(col); };
-    if (d.rows) for (const groups of d.rows) { const row = h('div', 'encs grp'); for (const [name, ci, ids] of groups) { row.append(h('span', 'ol', name)); for (const id of ids) knob(row, id, T.E[ci], true); } mid.append(row); }
+    if (d.rows) for (const groups of d.rows) { const row = h('div', 'encs grp'); if (d.rowW) row.style.width = d.rowW + 'px'; for (const [name, ci, ids] of groups) { row.append(h('span', 'ol', name)); for (const id of ids) knob(row, id, T.E[ci], true); } mid.append(row); }
     else { const row = h('div', 'encs'); d.enc.forEach((id, i) => knob(row, id, T.E[i % T.E.length])); mid.append(row); } }
   // mixer strips: input, channel number, level knob, pan knob — one row per channel
   if (d.strips) { const box = h('div', 'strips'); m.enc ||= {}; m.strip = []; m.ms = {};
@@ -2559,6 +2612,43 @@ D.weave = { name: 'Weave — crooked melodies of different lengths, a bass, a gh
   click: (m, x, y, W, H) => weaveTouch(m, x / W, y / H),
   press: m => ({ move: (dx, dy) => { nudge(m, 'open', dx / 200); nudge(m, 'drift', -dy / 150); } }) };
 D.weave.enc = D.weave.rows.flat().flatMap(g => g[2]); D.weave.pin = [...D.weave.enc, 'scene', 'view'];
+/* ---------------- resonator: strike a thing, or send a sound through it ---------------- */
+// The idea of a playable object with a point to strike came from Pavel Tjutin's fork; the sound and the code here are our own.
+Object.assign(LBL, { bpitch: 'pitch', bend: 'bend', px: 'x', py: 'y', body: 'object' });
+const THINGS = ['string', 'bar', 'plate', 'bell', 'drum', 'tube'];
+// half width of the thing at height v (0 = bottom), as a part of the face; and its top and bottom
+const thingW = (b, v) => b === 3 ? 0.13 + 0.17 * Math.pow(1 - v, 0.6) + 0.1 * Math.pow(1 - v, 7) : b === 4 ? 0.34 : b === 2 ? 0.4 : 0.46;
+const THY = [[0.12, 0.88], [0.3, 0.7], [0.08, 0.92], [0.08, 0.92], [0.1, 0.9], [0.32, 0.68]];
+const thingAt = (b, u, v, W, H) => [W * (0.5 + (2 * u - 1) * thingW(b, v)), H * lerp(THY[b][1], THY[b][0], v)];
+const PLM = (() => { const a = []; for (let m = 1; m < 8; m++) for (let n = 1; n < 7; n++) a.push([m, n, m * m + 1.87 * n * n]); return a.sort((x, y) => x[2] - y[2]).slice(0, 8); })(), DRM = [[0, 2.4], [1, 3.8], [2, 5.1], [0, 5.5], [3, 6.4], [1, 7], [4, 7.6], [2, 8.4]];
+// how far a spot moves in each of the first eight vibrations
+const thingMove = (b, k, u, v) => b === 2 ? Math.sin(PLM[k][0] * Math.PI * u) * Math.sin(PLM[k][1] * Math.PI * v) : b === 3 ? (k & 1 ? Math.sin : Math.cos)((2 + (k >> 1)) * Math.PI * (u - 0.35)) * (1.1 - v)
+  : b === 4 ? (() => { const x = 2 * u - 1, y = 2 * v - 1, r = Math.hypot(x, y); return Math.cos(DRM[k][0] * Math.atan2(y, x)) * Math.cos(Math.min(1, r) * DRM[k][1] * 0.65) * (DRM[k][0] ? r * 1.4 : 1); })() : b === 5 ? Math.cos((k + 1) * Math.PI * u / 2) : b === 1 ? Math.cos((k + 1.2) * Math.PI * (u - 0.5) + (k & 1) * Math.PI / 2) : Math.sin((k + 1) * Math.PI * u);
+D.body = { name: 'Resonator — an object that rings: strike it, or send any sound through it · touch the picture to strike it right there', w: 250, h: 120, cls: 'xy',
+  params: { body: { o: 6, v: 3 }, bpitch: { min: 30, max: 2000, v: 220, exp: 1, u: 'Hz' }, rez: PCT(0.5), open: PCT(0.55), bend: { min: 0, max: 1, v: 0.5, fmt: v => { const q = Math.round((v - 0.5) * 200); return !q ? 'natural' : q < 0 ? 'pure ' + -q : 'strange ' + q; } }, px: PCT(0.3), py: PCT(0.35), vol: { min: 0, max: 1.5, v: 1, ...pct } },
+  pin: ['bpitch', 'rez', 'open', 'bend', 'px', 'py', 'vol', 'body'], rows: [[['object', 0, ['bpitch', 'rez', 'open', 'bend']]], [['strike', 1, ['px', 'py']], ['out', 0, ['vol']]]], rowW: 316,
+  opts: { body: THINGS }, optCls: { body: 'obj6' }, ins: [{ id: 'hit', k: 'gate' }, { id: 'in', k: 'audio' }, { id: 'notes', k: 'cv' }], outs: [{ id: 'out', k: 'audio' }],
+  build(c, m) { const w = new AudioWorkletNode(c, 'nr-body', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 1, channelCountMode: 'explicit' });
+    w.port.onmessage = e => { if (e.data.w) m.wv = e.data.w; else m.hitT = performance.now(); };
+    return { nodes: [w], w, ins: { hit: [w, 0], in: [w, 1], notes: [w, 2] }, outs: { out: [w] }, params: P(w, ['body', 'bpitch', 'rez', 'open', 'bend', 'px', 'py', 'vol']) }; },
+  draw(g, m, W, H, now) { const b = iv(m, 'body'), px = nv(m, 'px'), py = nv(m, 'py'), t = now / 1000, dt = hitAge(m, now), A = m.wa ||= new Float32Array(8), at = (u, v) => thingAt(b, u, v, W, H);
+    for (let k = 0; k < 8; k++) A[k] += (Math.min(1, Math.sqrt(m.wv?.[k] || 0) * 1.3) - A[k]) * 0.25;
+    const go = (u, v) => { let s = 0; for (let k = 0; k < 8; k++) if (A[k] > 0.01) s += A[k] * thingMove(b, k, u, v) * Math.sin(t * (7 + 3.1 * k)); return s; };
+    g.fillStyle = g.strokeStyle = '#000'; g.lineCap = 'round'; g.lineJoin = 'round';
+    if (b === 0) { for (const x of [0, 1]) { const [a] = at(x, 0); g.fillRect(a - 3, H * 0.2, 6, H * 0.6); } g.lineWidth = m.el ? 4 : 14; g.beginPath(); for (let i = 0; i <= 80; i++) { const [x] = at(i / 80, 0); g.lineTo(x, H / 2 + go(i / 80, 0.5) * 20); } g.stroke(); }
+    else { const e = [];
+      if (b === 4) { g.beginPath(); g.ellipse(W / 2, H / 2, W * 0.34 + 7, H * 0.4 + 7, 0, 0, 7); g.fill(); }
+      else { for (let i = 0; i <= 24; i++) e.push(i / 24); g.beginPath(); for (const v of e) g.lineTo(...at(-0.02, v)); for (const v of e.reverse()) g.lineTo(...at(1.02, v)); g.closePath(); g.lineWidth = 10; g.stroke(); g.fill();
+        if (b === 3) { g.fillRect(W / 2 - 4, 0, 8, 10); disc(g, W / 2, H * 0.92 + 3, 6, '#000'); }
+        if (b === 5) { const [x, y] = at(1, 0.5); g.fillStyle = '#3a3a3e'; g.beginPath(); g.ellipse(x + 1, y, 5, H * 0.17, 0, 0, 7); g.fill(); } }
+      // small dots on it: where they grow, the object moves
+      const nx = b === 3 ? 13 : b === 4 ? 17 : 22, ny = b === 1 || b === 5 ? 4 : 8; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const u = (i + 0.5) / nx, v = (j + 0.5) / ny; if (b === 4 && Math.hypot(2 * u - 1, 2 * v - 1) > 0.98) continue; if (b === 5 && u > 0.95) continue;
+        const q = go(u, v), [x, y] = at(u, v), s = Math.min(1, Math.abs(q)); disc(g, x, y + q * 2, 0.9 + 2.6 * s, s > 0.12 ? (q > 0 ? '#fff' : '#ffb59c') : '#55555a'); } }
+    const [x, y] = at(px, py); if (dt < 500) { g.strokeStyle = `rgba(255,255,255,${1 - dt / 500})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 9 + dt * 0.05, 0, 7); g.stroke(); }
+    disc(g, x, y, m.el ? 8 : 20, '#000'); disc(g, x, y, m.el ? 6 : 16, dt < 90 ? O : '#fff'); },
+  press(m, x, y, W, H) { const b = iv(m, 'body'), put = () => { const v = clamp((y / H - THY[b][1]) / (THY[b][0] - THY[b][1])); setVal(m, 'py', v); setVal(m, 'px', clamp((x / W - 0.5) / thingW(b, v) / 2 + 0.5)); }; put(); m.A?.w.port.postMessage('tap');
+    return { move(dx, dy) { x += dx; y += dy; put(); } }; } };
+D.body.enc = D.body.rows.flat().flatMap(g => g[2]);
 /* ---------------- listen: music from outside ---------------- */
 // A microphone or the sound of another browser tab. The worklet finds the beat; everything stays on this computer.
 Object.assign(LBL, { shift: 'shift', range: 'amount', smooth: 'smooth' }); Object.assign(OUTL, { beat: 'beat', thump: 'kick', loud: 'loudness', lows: 'lows', highs: 'highs', sound: 'sound' });
@@ -3194,6 +3284,24 @@ const PRESETS = [
       'o2.index > o18.k:l1', 'o2.middle > o18.k:l2', 'o2.ring > o18.k:l3', 'o2.pinky > o18.k:l4',
       'o2.t0 > o10.dice', 'o2.t0 > o11.dice', 'o2.t1 > o10.next', 'o2.t2 > o20.k:freeze', 'o2.t3 > o8.hit', 'o8.out > o4.k:ring', 'o8.out > o3.k:wave', 'o8.out > o20.k:pitch',
       'o18.out > o19.in', 'o2.tilt > o19.k:amt', 'o19.out > o20.in', 'o2.high > o20.k:mix', 'o20.out > o21.in', 'o2.side > o21.k:mix', 'o21.out > o22.in'] },
+  { id: 'objects', name: 'ringing objects', note: '92 bpm · three objects under your fingers. Index: a bell, middle: a string, ring: drums heard through a tube, pinky: kick and hat. Move a fingertip to choose where to strike, touch the thumb to strike or change. Tilt: huge room. No camera needed: touch the objects themselves',
+    mods: [['o1', 'clock', { bpm: 92 }], ['o2', 'fingers', { range: 0.8, smooth: 0.12, up: [1, 1, 1, 1] }],
+      // index: a bell. It plays a slow line, a touch is an extra strike right under the finger
+      ['o3', 'steps', { s0: 0, s1: 7, s2: 10, s3: 14, s4: 12, s5: 7, s6: 3, s7: 5, s8: 0, s9: 15, s10: 10, s11: 7, s12: 14, s13: 12, s14: 7, s15: 3, on: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0] }], ['o4', 'body', { body: 3, bpitch: 294, rez: 0.4, open: 0.5, bend: 0.5, px: 0.35, py: 0.4, vol: 1.5 }],
+      // middle: a string, seven steps against sixteen
+      ['o5', 'steps', { s0: 0, s1: 12, s2: 7, s3: 0, s4: 10, s5: 3, s6: 5, len: 7, on: [1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1] }], ['o6', 'body', { body: 0, bpitch: 73.4, rez: 0.45, open: 0.6, bend: 0.5, px: 0.25, py: 0.6, vol: 1.5 }],
+      // ring: snare and hat go through a tube, a wobble slowly moves the spot
+      ['o7', 'beats', { pat: [[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1], [1, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0]] }], ['o8', 'snare', { pitch: 190, decay: 0.12, snappy: 0.8, vol: 0.9 }], ['o9', 'hat', { pitch: 0.6, decay: 0.05, vol: 0.7 }], ['o10', 'body', { body: 5, bpitch: 147, rez: 0.55, open: 0.7, bend: 0.5, px: 0.2, py: 0.7, vol: 1.5 }], ['o11', 'lfo', { rate: 0.13, depth: 0.5, shape: 0 }], ['o12', 'dice'],
+      // pinky: the ground
+      ['o13', 'kick', { pitch: 48, decay: 0.35, sweep: 0.45, drive: 0.15, vol: 0.5 }], ['o14', 'hat', { pitch: 0.7, decay: 0.04, vol: 0.35 }], ['o15', 'dice'],
+      ['o16', 'mixer', { l1: 0, p1: 0.2, l2: 0, p2: -0.25, l3: 0, p3: 0.1, l4: 0, p4: 0 }], ['o17', 'echo', { time: 0.4, note: 5, fb: 0.4, mix: 0.12 }], ['o18', 'space', { size: 5, mix: 0.22 }], ['o19', 'out', { vol: 0.7 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.x4 > o3.clock', 'o1.x4 > o5.clock', 'o1.x4 > o7.clock', 'o1.x1 > o17.k:time',
+      'o3.pitch > o4.notes', 'o3.gate > o4.hit', 'o2.t0 > o4.hit', 'o2.fx0 > o4.k:px', 'o2.fy0 > o4.k:py', 'o4.out > o16.in1',
+      'o5.pitch > o6.notes', 'o5.gate > o6.hit', 'o2.fx1 > o6.k:px', 'o2.fy1 > o6.k:py', 'o2.t1 > o5.rhythm', 'o6.out > o16.in2',
+      'o7.r1 > o8.hit', 'o7.r2 > o9.hit', 'o8.out > o10.in', 'o9.out > o10.in', 'o11.out > o10.k:px', 'o2.fx2 > o10.k:bend', 'o2.fy2 > o10.k:bpitch', 'o2.t2 > o12.hit', 'o12.out > o10.k:body', 'o10.out > o16.in3',
+      'o7.r0 > o13.hit', 'o7.r2 > o14.hit', 'o2.fy3 > o13.k:pitch', 'o2.t3 > o15.hit', 'o15.out > o4.k:body', 'o13.out > o16.in4', 'o14.out > o16.in4',
+      'o2.index > o16.k:l1', 'o2.middle > o16.k:l2', 'o2.ring > o16.k:l3', 'o2.pinky > o16.k:l4', 'o2.high > o4.k:open', 'o2.side > o17.k:mix', 'o2.tilt > o18.k:mix',
+      'o16.out > o17.in', 'o17.out > o18.in', 'o18.out > o19.in'] },
   { id: 'journey', name: 'weave journey', note: '104 bpm · one weave tile travels through all its scenes, a new one every 64 beats, while its own notes play a second voice. Press full screen on the tile and watch',
     mods: [['o1', 'clock', { bpm: 104 }], ['o2', 'weave', { root: 98, ...SCENES[1], scene: 1 }],
       // one hit in sixteen, on a clock four beats long: the next scene
