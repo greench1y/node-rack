@@ -100,6 +100,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .del{position:absolute;right:-8px;top:-8px;width:22px;height:22px;border-radius:50%;background:#ededeb;color:#000;
   font:700 14px/22px "Space Mono",monospace;display:none;z-index:1;box-shadow:0 0 0 2.5px #434a54}
 .obj:hover .del{display:block}
+.byp{position:absolute;right:22px;top:-8px;width:22px;height:22px;border-radius:50%;background:#ededeb;color:#000;box-shadow:0 0 0 3px #464b55;display:none;place-items:center;padding:0}
+.byp svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.obj:hover .byp,.obj.skip .byp,.byp:focus-visible{display:grid}
+.obj.skip .byp{background:#ff4f1f;color:#fff}
+.obj.skip .mid{opacity:.28}.obj.skip .nm{opacity:.5;text-decoration:line-through}
 
 #pal{position:fixed;left:14px;top:50%;transform:translateY(-50%);z-index:10;display:grid;grid-template-columns:repeat(2,58px);gap:8px 6px;
   padding:12px;border-radius:26px;background:#2a2f36;max-height:calc(100vh - 28px);overflow-y:auto}
@@ -1887,9 +1892,20 @@ const inlets = t => { const d = D[t]; return [...(d.ins || []), ...(d.pin || [])
 function defaults(t) { const d = D[t], v = {}; for (const [id, k] of Object.entries(d.params || {})) v[id] = k.v; d.init?.(v); return v; }
 
 /* ---------------- engine ---------------- */
+/* ---------------- skip a tile without deleting it: the sound goes past it unchanged ---------------- */
+const canSkip = t => !!D[t].ins?.some(p => p.id === 'in' && p.k === 'audio') && !!D[t].outs?.some(p => p.id === 'out' && p.k === 'audio');
+function showSkip(m) { if (!m.byp) return; const on = !!m.v.skip; m.el.classList.toggle('skip', on); m.byp.setAttribute('aria-pressed', on); m.byp.title = on ? 'Skipped. Press to switch it back on' : 'Skip this tile: the sound goes past it unchanged, all settings stay'; m.byp.setAttribute('aria-label', on ? 'Switch the tile back on' : 'Skip this tile'); }
+// in -> tile -> wet -> out, and past it: in -> dry -> out. The way past is a delay of zero, so a loop of cables through a skipped tile stays legal
+function skipPath(m) { const A = m.A, i = A.ins.in, o = A.outs.out, B = A.skip = { in: ctx.createGain(), feed: ctx.createGain(), wet: ctx.createGain(), dry: ctx.createGain(), pass: ctx.createDelay(0.01), out: ctx.createGain() }, off = !!m.v.skip;
+  B.pass.delayTime.value = 0; B.in.connect(B.feed); B.feed.connect(i[0], 0, i[1] || 0); o[0].connect(B.wet, o[1] || 0); B.wet.connect(B.out); B.pass.connect(B.dry); B.dry.connect(B.out);
+  B.wet.gain.value = off ? 0 : 1; B.dry.gain.value = off ? 1 : 0; B.feed.gain.value = off && m.type !== 'looper' ? 0 : 1; if (off) B.in.connect(B.pass); A.ins.in = [B.in, 0]; A.outs.out = [B.out]; A.nodes.push(...Object.values(B)); }
+function setSkip(m, on) { m.v.skip = on ? 1 : 0; showSkip(m); save(); const B = m.A?.skip; if (!B) return; const t = ctx.currentTime, go = (p, v) => { p.cancelScheduledValues(t); p.setTargetAtTime(v, t, 0.008); }; clearTimeout(B.t);
+  if (on) B.in.connect(B.pass); else B.t = setTimeout(() => { try { B.in.disconnect(B.pass); } catch (e) {} }, 120);
+  go(B.wet.gain, on ? 0 : 1); go(B.dry.gain, on ? 1 : 0); go(B.feed.gain, on && m.type !== 'looper' ? 0 : 1); }   // a looper goes on listening
 function buildAudio(m) {
   const A = D[m.type].build(ctx, m); A.nodes ||= []; A.ins ||= {}; A.outs ||= {}; A.params ||= {}; A.set ||= {}; A.map = {};
   m.A = A; for (const id of Object.keys(D[m.type].params || {})) applyVal(m, id, m.v[id], true);
+  if (canSkip(m.type)) skipPath(m);
 }
 let sink = null;
 // a cable into a parameter inlet goes through nr-map: value = base + 0.5 * signal (normalized)
@@ -2166,9 +2182,10 @@ function renderObj(m) {
   if (d.outs?.length) { const c = h('div', 'io outs'); let gr = null, box = c; for (const p of d.outs) {
       if (p.g && p.g !== gr) { gr = p.g; const row = h('div', 'og'), ic = d.outIcon?.[gr]; row.append(h('span', 'ogn', (ic ? `<svg viewBox="0 0 16 16">${ic}</svg>` : '') + `<b>${gr}</b>`), box = h('div', 'io outs')); c.append(row); }
       box.append(port(m, p, 'out', p.l || OUTL[p.id] || p.id)); } bd.append(c); }
+  if (canSkip(m.type)) { const b = h('button', 'byp', '<svg viewBox="0 0 16 16"><path d="M8 1.8v6M4.4 4.2a5.3 5.3 0 1 0 7.2 0"/></svg>'); b.addEventListener('pointerdown', e => e.stopPropagation()); b.onclick = () => setSkip(m, !m.v.skip); el.append(b); m.byp = b; }
   el.append(h('button', 'del', '×'));
   el.style.left = m.x + 'px'; el.style.top = m.y + 'px';
-  world.append(el);
+  world.append(el); showSkip(m);
 }
 const ICO = {
   dice: '<rect x="2.5" y="2.5" width="15" height="15" rx="4"/><circle class="f" cx="7" cy="7" r="1.4"/><circle class="f" cx="13" cy="13" r="1.4"/><circle class="f" cx="13" cy="7" r="1.4"/><circle class="f" cx="7" cy="13" r="1.4"/><circle class="f" cx="10" cy="10" r="1.4"/>',
