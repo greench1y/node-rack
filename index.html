@@ -117,13 +117,15 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #tb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #tb #play{background:#ff4f1f;color:#fff}
 #info{position:fixed;right:14px;top:76px;z-index:10;box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;padding:16px 18px 18px;border-radius:24px;background:#2a2f36;color:#ededeb;font:400 13px/1.5 "Space Mono",monospace;user-select:text;-webkit-user-select:text}
+/* outside the group: optional, but always next to it, however wide the group gets */
+#tb #bInfo{position:absolute;right:calc(100% + 16px);top:8px;background:#2a2f36}#tb #bInfo:hover{background:#ededeb}
 #info[hidden]{display:none}
 #info .th{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700}
 #info .x{width:32px;height:32px;border-radius:50%;background:#000;color:#ededeb;font:400 17px/32px "Space Mono",monospace;margin-right:-6px}
 #info .x:hover,#tb #bInfo[aria-expanded=true]{background:#ededeb;color:#000}
 #info p{margin:9px 0 0}
 #info h3{margin:18px 0 0;padding-top:14px;border-top:1px solid #454b54;font-size:13px;color:#b4b9c0;font-weight:700}
-@media(max-width:480px){#tb{gap:4px}#tb button{width:33px;height:33px}#tb svg{width:16px;height:16px}#info{top:69px}}
+@media(max-width:480px){#tb{gap:4px}#tb button{width:33px;height:33px}#tb #bInfo{right:calc(100% + 8px)}#tb svg{width:16px;height:16px}#info{top:69px}#pal{top:69px!important;transform:none!important;max-height:calc(100vh - 83px)!important}}
 #pmenu{position:fixed;inset:0;z-index:40;overflow-y:auto;overscroll-behavior:contain;background:#24282e;color:#ededeb;font:400 12px/1.4 "Space Mono",monospace;padding:0 clamp(16px,3vw,40px) 40px}
 #pmenu[hidden]{display:none}
 #pmenu header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:18px 0 14px;background:#24282e}
@@ -196,11 +198,11 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 <button id="cdel" type="button" title="Remove this cable (Delete)" aria-label="Remove this cable" hidden>×</button>
 <nav id="pal"></nav>
 <div id="tb">
+  <button id="bInfo" title="How to play this patch" aria-label="How to play this patch" aria-controls="info" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.6"/><path d="M10 9.4v4.4M10 6.3v.1"/></svg></button>
   <button id="play" class="idle" title="Sound on / off (Space)"><svg viewBox="0 0 20 20"><path id="pi" d="M5 3l12 7-12 7z"/></svg></button>
   <button id="bRec" title="Record what you hear" aria-label="Record what you hear"><i></i><span></span></button>
   <button id="bTakes" title="Your recordings" hidden></button>
   <button id="bEx" title="Presets" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
-  <button id="bInfo" title="How to play this patch" aria-label="How to play this patch" aria-controls="info" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.6"/><path d="M10 9.4v4.4M10 6.3v.1"/></svg></button>
   <button id="bFit" title="Show everything"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
   <button id="bTidy" title="Tidy up — line the tiles up along the signal, left to right"><svg viewBox="0 0 20 20"><path d="M3 3.5h5v5H3zM12 3.5h5v5h-5zM3 11.5h5v5H3zM12 11.5h5v5h-5z"/></svg></button>
   <button id="bNew" title="Clear"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg></button>
