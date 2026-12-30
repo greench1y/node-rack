@@ -116,16 +116,32 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #tb button:hover{background:#ededeb;color:#000}
 #tb svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #tb #play{background:#ff4f1f;color:#fff}
-#pmenu{position:fixed;right:14px;top:76px;z-index:11;width:280px;padding:8px;border-radius:24px;background:#2a2f36;display:flex;flex-direction:column;gap:6px}
-#pmenu{max-height:calc(100vh - 90px);overflow-y:auto}#pmenu button{flex:none}
+#info{position:fixed;right:14px;top:76px;z-index:10;box-sizing:border-box;width:min(340px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;padding:16px 18px 18px;border-radius:24px;background:#2a2f36;color:#ededeb;font:400 13px/1.5 "Space Mono",monospace;user-select:text;-webkit-user-select:text}
+#info[hidden]{display:none}
+#info .th{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700}
+#info .x{width:32px;height:32px;border-radius:50%;background:#000;color:#ededeb;font:400 17px/32px "Space Mono",monospace;margin-right:-6px}
+#info .x:hover,#tb #bInfo[aria-expanded=true]{background:#ededeb;color:#000}
+#info p{margin:9px 0 0}
+#info h3{margin:18px 0 0;padding-top:14px;border-top:1px solid #454b54;font-size:13px;color:#b4b9c0;font-weight:700}
+@media(max-width:480px){#tb{gap:4px}#tb button{width:33px;height:33px}#tb svg{width:16px;height:16px}#info{top:69px}}
+#pmenu{position:fixed;inset:0;z-index:40;overflow-y:auto;overscroll-behavior:contain;background:#24282e;color:#ededeb;font:400 12px/1.4 "Space Mono",monospace;padding:0 clamp(16px,3vw,40px) 40px}
 #pmenu[hidden]{display:none}
-#pmenu button{text-align:left;padding:10px 14px;border-radius:16px;background:#000;color:#ededeb;font:400 11px/1.35 "Space Mono",monospace}
-#pmenu button b{display:block;font-size:14px;font-weight:700;margin-bottom:2px}
-#pmenu button span{color:#9aa0a8}
-#pmenu button:hover,#pmenu button:focus-visible{background:#ededeb;color:#000;outline:none}
-#pmenu button:hover span,#pmenu button:focus-visible span{color:#444}
-#pmenu button.on{box-shadow:inset 0 0 0 2px #ff4f1f}
-#pmenu button.mine{background:transparent;box-shadow:inset 0 0 0 1px #555}
+#pmenu header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:18px 0 14px;background:#24282e}
+#pmenu h2{margin:0;font-size:20px;font-weight:700}
+#pmenu .x{width:44px;height:44px;border-radius:50%;background:#000;color:#ededeb;font:400 22px/1 "Space Mono",monospace;display:grid;place-items:center}
+#pmenu .wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:24px 18px;align-items:start;padding-top:8px}
+#pmenu .card{display:block;text-align:left;background:none;color:inherit;font:inherit;padding:0;border-radius:22px;outline:none}
+#pmenu .cov{position:relative;aspect-ratio:16/10;border-radius:22px;overflow:hidden;display:block;transition:transform .15s}
+#pmenu .cov canvas{position:absolute;inset:0;width:100%;height:100%}
+#pmenu .bpm{position:absolute;left:12px;top:10px;font-size:11px;font-weight:700}
+#pmenu .card b{display:block;font-size:15px;font-weight:700;margin:10px 4px 2px}
+#pmenu .card .ds{display:block;margin:0 4px;color:#b4b9c0}
+#pmenu .card:hover .cov,#pmenu .card:focus-visible .cov{transform:translateY(-3px);box-shadow:0 0 0 3px #ededeb}
+#pmenu .card.on .cov{box-shadow:0 0 0 3px #24282e,0 0 0 6px #ff4f1f}
+#pmenu .card.on .cov::after{content:'open now';position:absolute;right:12px;top:10px;font-size:11px;font-weight:700}
+#pmenu .x:hover,#pmenu .x:focus-visible{background:#ededeb;color:#000;outline:none}
+@media(max-width:560px){#pmenu .wall{grid-template-columns:1fr 1fr;gap:18px 12px}#pmenu .card .ds{font-size:11px}#pmenu .cov,#pmenu .card{border-radius:18px}}
+@media(prefers-reduced-motion:reduce){#pmenu .cov{transition:none}}
 #tb #play svg{fill:currentColor;stroke:none}
 #tb #play.idle{animation:breathe 1.6s ease-in-out infinite}
 #tb #play.on{background:#ededeb;color:#000}
@@ -147,6 +163,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #takes .dl:hover span:last-child,#takes .dl:focus-visible span:last-child{color:#444}
 #takes p{margin:12px 4px 2px;color:#b4bac2}
 .acts{display:flex;gap:6px;justify-content:center}
+.th-k .encs.grp .ol{color:var(--fg)}
 .opts.obj6 button{flex:1 1 auto;max-width:none;padding:0 7px}
 .opts.bars button{min-width:0;flex:none;width:46px;max-width:none}
 .obj:not(.synced) .opts.bars button{opacity:.55}.obj:not(.synced) .opts.bars button.on{background:var(--mu);color:var(--fg)}
@@ -182,7 +199,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <button id="play" class="idle" title="Sound on / off (Space)"><svg viewBox="0 0 20 20"><path id="pi" d="M5 3l12 7-12 7z"/></svg></button>
   <button id="bRec" title="Record what you hear" aria-label="Record what you hear"><i></i><span></span></button>
   <button id="bTakes" title="Your recordings" hidden></button>
-  <button id="bEx" title="Presets" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
+  <button id="bEx" title="Presets" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 20 20"><path d="M10 2l2.2 5.2L18 8l-4.4 3.8L15 18l-5-3-5 3 1.4-6.2L2 8l5.8-.8z"/></svg></button>
+  <button id="bInfo" title="How to play this patch" aria-label="How to play this patch" aria-controls="info" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.6"/><path d="M10 9.4v4.4M10 6.3v.1"/></svg></button>
   <button id="bFit" title="Show everything"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
   <button id="bTidy" title="Tidy up — line the tiles up along the signal, left to right"><svg viewBox="0 0 20 20"><path d="M3 3.5h5v5H3zM12 3.5h5v5h-5zM3 11.5h5v5H3zM12 11.5h5v5h-5z"/></svg></button>
   <button id="bNew" title="Clear"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11"/></svg></button>
@@ -190,7 +208,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <button id="bImp" title="Open file"><svg viewBox="0 0 20 20"><path d="M10 13V3M6 7l4-4 4 4M4 17h12"/></svg></button>
 </div>
 <div id="takes" role="region" aria-label="Recordings" hidden></div>
-<div id="pmenu" role="menu" aria-label="Presets" hidden></div>
+<div id="info" role="region" aria-label="How to play this patch" hidden></div>
+<div id="pmenu" role="dialog" aria-modal="true" aria-label="Presets" hidden></div>
 <div id="val"></div>
 <div id="toast" role="status" hidden><span></span><button type="button">undo</button></div>
 <input type="file" id="file" accept=".json,application/json">
@@ -641,6 +660,20 @@ const WORKLET = '(' + (function () {
       }
       return this.alive;
     }
+  });
+  // four counts over one clock: count k strikes every n-th step, from its own first step on
+  registerProcessor('nr-counts', class extends Base {
+    static get parameterDescriptors() { return [...[3, 5, 0, 0].map((v, k) => ({ name: 'cn' + k, defaultValue: v, automationRate: 'k-rate' })), ...[0, 1, 2, 3].map(k => ({ name: 'cs' + k, defaultValue: 0, automationRate: 'k-rate' })), { name: 'cyc', defaultValue: 16, automationRate: 'k-rate' }]; }
+    constructor() { super(); this.step = -1; this.prev = this.pr = false; this.h = [0, 0, 0, 0]; this.any = this.two = this.rest = 0; }
+    msg(d) { if (d && d.reset) this.step = -1; }
+    process(i, o, p) { const clk = i[0] && i[0][0], rs = i[1] && i[1][0], len = o[0][0].length;
+      for (let n = 0; n < len; n++) { const r = !!rs && rs[n] > 0.5; if (r && !this.pr) { this.step = -1; this.port.postMessage('reset'); } this.pr = r;
+        const hi = !!clk && clk[n] > 0.5;
+        if (hi && !this.prev) { const L = Math.round(p.cyc[0]); this.step++; if (L > 0 && this.step >= L) this.step = 0; let c = 0;
+          for (let k = 0; k < 4; k++) { const e = Math.round(p['cn' + k][0]), s = Math.round(p['cs' + k][0]), on = e > 0 && (((this.step - s) % e) + e) % e === 0 ? 1 : 0; this.h[k] = on; c += on; }
+          this.any = c > 0 ? 1 : 0; this.two = c > 1 ? 1 : 0; this.rest = c ? 0 : 1; this.port.postMessage(this.step); }
+        this.prev = hi; for (let k = 0; k < 4; k++) o[k][0][n] = hi ? this.h[k] : 0; o[4][0][n] = hi ? this.any : 0; o[5][0][n] = hi ? this.two : 0; o[6][0][n] = hi && this.step >= 0 ? this.rest : 0; }
+      return this.alive; }
   });
   // bit + rate reduction
   registerProcessor('nr-crush', class extends Base {
@@ -1249,7 +1282,7 @@ D.out = { name: 'Speakers — plug sounds in · drag ↕ volume', w: 64, h: 64,
   press: m => ({ move: (dx, dy) => nudge(m, 'vol', -dy / 150) }) };
 
 // palette groups follow the signal: time -> sound -> control -> shaping -> effects -> output
-const PAL = [['time', ['clock', 'steps', 'beats', 'listen']], ['sound', ['osc', 'weave', 'noise', 'body', 'kick', 'snare', 'hat']],
+const PAL = [['time', ['clock', 'steps', 'beats', 'counts', 'listen']], ['sound', ['osc', 'weave', 'noise', 'body', 'kick', 'snare', 'hat']],
   ['control', ['env', 'lfo', 'dice', 'hand', 'fingers', 'dial', 'slider']], ['shape', ['filter', 'amp']],
   ['effects', ['drive', 'crush', 'chorus', 'phaser', 'flanger', 'ring', 'grains', 'looper', 'echo', 'space']], ['mix & out', ['gain', 'xfade', 'mixer', 'out']]];
 
@@ -1801,7 +1834,7 @@ D.clock.h = 90;
 function syncClock(m) { const on = cables.some(c => c.t[0] === m.id && c.t[1] === 'sync'); if (!m.A?.w || on === !!m.syn && m.syn != null) return; m.syn = on; m.A.w.port.postMessage({ sync: on });
   if (!on && m.sb) { const b = m.sb; m.sb = null; if (!m.A.map.bpm) delete m.live?.bpm; setVal(m, 'bpm', clamp(Math.round(b * 10) / 10, 40, 240)); } }   // the cable is out: keep the speed it had
 function clockMsg(m, d) { if (typeof d === 'number') { if (d) m.flash = performance.now(); return; }
-  if (d === 'bar') { for (const x of M.values()) if (x.A && (x.type === 'steps' || x.type === 'beats') && tempoOf(x.id) === m) x.type === 'steps' ? restartSeq(x) : x.A.port.postMessage({ reset: 1 }); return; }
+  if (d === 'bar') { for (const x of M.values()) if (x.A && ['steps', 'beats', 'counts'].includes(x.type) && tempoOf(x.id) === m) x.type !== 'beats' ? restartSeq(x) : x.A.port.postMessage({ reset: 1 }); return; }
   if (!d?.bpm) return; if (!m.syn) return setVal(m, 'bpm', clamp(Math.round(d.bpm * 10) / 10, 40, 240));
   if (m.sb && Math.abs(d.bpm - m.sb) < 0.1) return; m.sb = d.bpm; if (!m.A.map.bpm) (m.live ||= {}).bpm = toN(D.clock.params.bpm, clamp(d.bpm, 40, 240)); syncEchoes(); }
 // how much later than "now" a sound made now is heard; a tap answers to what was heard outside, so the beat has to leave earlier
@@ -2141,6 +2174,7 @@ const ICO = {
 };
 ICO.rec = '<circle class="f" cx="10" cy="10" r="5"/>';
 const BTN = {
+  counts: { reset: ['restart', 'Back to the first step', m => restartSeq(m)] },
   weave: { dice: ['dice', 'New pair of melodies', m => randWeave(m)] },
   looper: { rec: ['rec', 'Record a loop. Press again to stop; once it plays, press to add a layer', m => loopPress(m)] },
   steps: { dice: ['dice', 'New random notes', m => randNotes(m)], reset: ['restart', 'Back to the first step', m => restartSeq(m)], rhythm: ['rhythm', 'New random rhythm (some steps rest)', m => randRhythm(m)] },
@@ -2286,7 +2320,7 @@ function plugInto(j) { if (!j || j.dataset.dir === cdrag.dir || !M.has(cdrag.mid
 function endCarry(l) { endPatching(); if (l?.j) plugInto(l.j); else if (l?.c) replaceCable(l.c); carryAt = cdrag.pt; cdrag = null; carryEnd = performance.now(); drawCables(); }
 addEventListener('pointerdown', e => {
   if (cdrag?.carry) { if (e.button) return;
-    if (e.target.closest('#pal,#tb,#takes,#pmenu')) return endCarry(null);   // the menus still work, the cable is let go
+    if (e.target.closest('#pal,#tb,#takes,#info,#pmenu')) return endCarry(null);   // the menus still work, the cable is let go
     e.preventDefault(); e.stopPropagation();
     cdrag.pt = [e.clientX, e.clientY]; const from = cdrag.from, twice = performance.now() - cdrag.at < 450 && Math.hypot(e.clientX - cdrag.sx, e.clientY - cdrag.sy) < 6;
     endCarry(twice ? null : landing(e.clientX, e.clientY)); if (twice) unplugJack(from);
@@ -2294,7 +2328,7 @@ addEventListener('pointerdown', e => {
     const eat = c => { c.stopPropagation(); c.preventDefault(); }; addEventListener('click', eat, { capture: true, once: true });
     addEventListener('pointerup', () => setTimeout(() => removeEventListener('click', eat, true), 0), { capture: true, once: true });
     return; }
-  if (e.button || e.target.closest('#pal,#tb,#takes,#pmenu,.del')) return;
+  if (e.button || e.target.closest('#pal,#tb,#takes,#info,#pmenu,.del')) return;
   // plugging in with a double click: the second half does nothing
   if (performance.now() - carryEnd < 400 && Math.hypot(e.clientX - carryAt[0], e.clientY - carryAt[1]) < 6) { e.preventDefault(); e.stopPropagation(); return; }
   // a real control under the pointer wins unless the pointer is right on a jack
@@ -2308,7 +2342,7 @@ function select(m) { setSel(m ? [m] : []); }
 const tname = m => D[m.type].name.split(' — ')[0].toLowerCase(), tcount = l => l.length === 1 ? tname(l[0]) : l.length + ' tiles';
 /* copy & paste: values and the cables between the copied tiles come along */
 let clip = null, lastPt = null;
-addEventListener('pointermove', e => { lastPt = e.target.closest?.('#pal,#tb,#takes,#pmenu') ? null : [e.clientX, e.clientY]; }, true);
+addEventListener('pointermove', e => { lastPt = e.target.closest?.('#pal,#tb,#takes,#info,#pmenu') ? null : [e.clientX, e.clientY]; }, true);
 function copySel() { if (!sels.size) return; const l = [...sels], ids = new Set(l.map(m => m.id));
   clip = structuredClone({ mods: l.map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables: cables.filter(c => ids.has(c.f[0]) && ids.has(c.t[0])).map(c => ({ f: c.f, t: c.t })) });
   showToast('Copied ' + tcount(l) + (l.length === 1 ? ' · Shift-click to pick several' : '')); }
@@ -2436,7 +2470,7 @@ vp.addEventListener('pointermove', e => { if (marq) return marqMove(e.clientX, e
   else if (pan) { view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; applyView(); } });
 const ptrEnd = e => { if (marq) { marq = null; marqEl.hidden = true; return; } ptrs.delete(e.pointerId); if (ptrs.size < 2) pinchD = 0; if (!ptrs.size) { if (pan) save(); pan = null; vp.classList.remove('panning'); } };
 vp.addEventListener('pointerup', ptrEnd); vp.addEventListener('pointercancel', ptrEnd);
-addEventListener('wheel', e => { if (e.target.closest('#pal,#takes,#pmenu')) return; e.preventDefault();
+addEventListener('wheel', e => { if (e.target.closest('#pal,#takes,#info,#pmenu')) return; e.preventDefault();
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01)); else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); save(); } }, { passive: false });
 
 /* palette: click to add at centre, or drag onto the canvas */
@@ -2612,6 +2646,24 @@ D.weave = { name: 'Weave — crooked melodies of different lengths, a bass, a gh
   click: (m, x, y, W, H) => weaveTouch(m, x / W, y / H),
   press: m => ({ move: (dx, dy) => { nudge(m, 'open', dx / 200); nudge(m, 'drift', -dy / 150); } }) };
 D.weave.enc = D.weave.rows.flat().flatMap(g => g[2]); D.weave.pin = [...D.weave.enc, 'scene', 'view'];
+/* ---------------- counts: simple counts that make one crooked rhythm together ---------------- */
+// Like Xenakis's sieves and the rhythm generators of the Subharmonicon: nobody places the strikes, they follow from the numbers.
+for (let k = 0; k < 4; k++) { LBL['cn' + k] = LBL['cs' + k] = String(k + 1); OUTL['c' + k] = String(k + 1); } LBL.cyc = 'steps'; Object.assign(OUTL, { any: 'all', two: 'together', rest: 'gaps' });
+const CNX = 13.5, countOn = (m, k, s) => { const e = Math.round(iv(m, 'cn' + k)), f = Math.round(iv(m, 'cs' + k)); return e > 0 && ((s - f) % e + e) % e === 0; };
+D.counts = { name: 'Counts — every row strikes on each 3rd, 5th, 7th… step, together they make one crooked rhythm · tap a dot: the row starts there', w: 16 * CNX, h: 5 * 17 + 8, cls: '',
+  params: { ...Object.fromEntries([3, 5, 0, 0].map((v, k) => ['cn' + k, STEPS(0, 16, v, x => Math.round(x) ? `each ${Math.round(x)}` : 'off')])), ...Object.fromEntries([0, 1, 2, 3].map(k => ['cs' + k, STEPS(0, 15, 0, x => `from ${Math.round(x) + 1}`)])), cyc: STEPS(0, 32, 16, x => Math.round(x) ? String(Math.round(x)) : 'endless') },
+  rows: [[['strike', 0, ['cn0', 'cn1', 'cn2', 'cn3']]], [['start', 1, ['cs0', 'cs1', 'cs2', 'cs3']]], [['repeat', 2, ['cyc']]]], rowW: 316,
+  ins: [{ id: 'clock', k: 'gate' }, { id: 'reset', k: 'gate' }], outs: [...[0, 1, 2, 3].map(k => ({ id: 'c' + k, k: 'gate' })), { id: 'any', k: 'gate' }, { id: 'two', k: 'gate' }, { id: 'rest', k: 'gate' }],
+  build(c, m) { const w = wk(c, 'nr-counts', { ni: 2, no: 7 }); m.cur = -1; w.port.onmessage = e => { if (e.data === 'reset') { m.cur = -1; flash(m, 'reset'); } else m.cur = e.data; };
+    return { nodes: [w], port: w.port, ins: { clock: [w, 0], reset: [w, 1] }, outs: Object.fromEntries(D.counts.outs.map((o, i) => [o.id, [w, i]])), params: P(w, D.counts.enc) }; },
+  // four rows and, under them, what comes out when they play together
+  draw(g, m, W, H) { const L = Math.round(iv(m, 'cyc')), cur = running && m.cur >= 0 ? m.cur : -1, pg = cur < 0 ? 0 : Math.floor(cur / 16) * 16; m.pg = pg; let y = 0;
+    for (let c = 0; c < 16; c++) { const s = pg + c, x = (c + 0.5) * CNX, out = L > 0 && s >= L, now = s === cur; let n = 0;
+      for (let k = 0; k < 4; k++) { y = k * 17 + 8.5; const on = !out && countOn(m, k, s); n += on; if (on) disc(g, x, y, 5.5, now ? '#fff' : [O, '#ff9a73', '#ededeb', '#8d8d92'][k]); else disc(g, x, y, out ? 1 : 2.2, now ? '#8d8d92' : '#3a3a3e'); }
+      const Y = H - 10; if (n) disc(g, x, Y, n > 1 ? 6.5 : 4.5, now ? O : '#fff'); else disc(g, x, Y, out ? 1 : 2.2, now ? '#8d8d92' : '#3a3a3e'); }
+    g.fillStyle = '#3a3a3e'; g.fillRect(0, 4 * 17 + 3, W, 1); },
+  click(m, x, y) { const k = Math.floor(y / 17), s = (m.pg || 0) + clamp(Math.floor(x / CNX), 0, 15); if (k > 3) return; const e = Math.round(m.v['cn' + k]); if (!e) return setVal(m, 'cn' + k, 4), setVal(m, 'cs' + k, s % 4); setVal(m, 'cs' + k, s % e); } };
+D.counts.enc = D.counts.rows.flat().flatMap(g => g[2]); D.counts.pin = [...D.counts.enc];
 /* ---------------- resonator: strike a thing, or send a sound through it ---------------- */
 // The idea of a playable object with a point to strike came from Pavel Tjutin's fork; the sound and the code here are our own.
 Object.assign(LBL, { bpitch: 'pitch', bend: 'bend', px: 'x', py: 'y', body: 'object' });
@@ -2970,7 +3022,7 @@ const mb = b => b.size < 1e6 ? Math.max(1, Math.round(b.size / 1e3)) + ' KB' : b
 const bTakes = document.getElementById('bTakes');
 function closeTakes() { takesEl.hidden = true; bTakes.hidden = !TAKES.length; bTakes.textContent = TAKES.length + (TAKES.length === 1 ? ' take' : ' takes'); bTakes.setAttribute('aria-expanded', 'false'); }
 bTakes.onclick = () => takesEl.hidden ? showTakes() : closeTakes();
-function showTakes() { closePresets(); closeTakes(); takesEl.innerHTML = ''; takesEl.hidden = false; bTakes.setAttribute('aria-expanded', 'true');
+function showTakes() { closePresets(); closeInfo(); closeTakes(); takesEl.innerHTML = ''; takesEl.hidden = false; bTakes.setAttribute('aria-expanded', 'true');
   const hd = h('div', 'th'); hd.append(h('span', '', 'recordings')); const x = h('button', 'x', '×'); x.title = 'Close'; x.setAttribute('aria-label', 'Close'); x.onclick = closeTakes; hd.append(x); takesEl.append(hd);
   const row = (a, b, cls, run) => { const e = h('button', 'dl ' + cls); const l = h('span'), r = h('span'); l.textContent = a; r.textContent = b; e.append(l, r); e.onclick = () => run(e, r); return e; };
   for (const T of TAKES) { const k = h('div', 'tk'), th = h('div', 'th'); th.append(h('span', '', `${mmss(T.sec)} long · ${String(T.t.getHours()).padStart(2, '0')}:${String(T.t.getMinutes()).padStart(2, '0')}`));
@@ -3028,7 +3080,7 @@ PAL.forEach(([title, grp]) => {
 
 /* persistence */
 const KEY = 'node-rack-v3'; let saveT;
-const serialize = () => ({ mods: [...M.values()].map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables, view: { ...view } });
+const serialize = () => ({ mods: [...M.values()].map(m => ({ id: m.id, type: m.type, x: m.x, y: m.y, v: m.v })), cables, view: { ...view }, ...(openId ? { preset: openId } : {}) });
 function save() { clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(serialize())), 250); }
 // tiles that have grown since some patches were saved: [size then, size now]
 const GREW = { clock: v => v.shift != null ? null : [[167, 277], [236, 277]], weave: v => v.la != null ? null : [v.scene == null ? [423, 284] : [617, 600], [705, 673]], fingers: v => v.xy ? null : [[391, 346], [513, 519]] };
@@ -3040,7 +3092,7 @@ function load(data, fit) {
   if (data.cables && wv.size) data = { ...data, cables: data.cables.map(c => wv.has(c.t[0]) && WCAB[c.t[1]] ? { ...c, t: [c.t[0], WCAB[c.t[1]]] } : c) };
   const fg = new Set((data.mods || []).filter(q => q.type === 'fingers').map(q => q.id));
   if (data.cables && fg.size) data = { ...data, cables: data.cables.map(c => fg.has(c.f[0]) && /^[xy][0-3]$/.test(c.f[1]) ? { ...c, f: [c.f[0], 'f' + c.f[1]] } : c) };
-  clearAll(); let max = 0;
+  clearAll(); openId = data.preset || PRESETS.find(P => P.mods.length === (data.mods || []).length && P.mods.every((q, i) => q[0] === data.mods[i].id && q[1] === data.mods[i].type))?.id || null; renderInfo(); let max = 0;
   for (const s of data.mods || []) { if (!D[s.type]) continue; addObj(s.type, s.x, s.y, s.v, s.id); max = Math.max(max, +String(s.id).slice(1) || 0); }
   nid = max + 1;
   cables = (data.cables || []).filter(c => M.has(c.f[0]) && M.has(c.t[0]) && (!c.t[1].startsWith('k:') || D[M.get(c.t[0]).type].params[c.t[1].slice(2)]));   // a knob that no longer exists takes no cable
@@ -3302,6 +3354,18 @@ const PRESETS = [
       'o7.r0 > o13.hit', 'o7.r2 > o14.hit', 'o2.fy3 > o13.k:pitch', 'o2.t3 > o15.hit', 'o15.out > o4.k:body', 'o13.out > o16.in4', 'o14.out > o16.in4',
       'o2.index > o16.k:l1', 'o2.middle > o16.k:l2', 'o2.ring > o16.k:l3', 'o2.pinky > o16.k:l4', 'o2.high > o4.k:open', 'o2.side > o17.k:mix', 'o2.tilt > o18.k:mix',
       'o16.out > o17.in', 'o17.out > o18.in', 'o18.out > o19.in'] },
+  { id: 'counts', name: 'four counts', note: '104 bpm · nobody placed these strikes: every 3rd, 5th, 4th and 7th step, four objects, and it only comes round again after 420 steps. The string plays on every strike, the hat fills the gaps. Turn one strike knob and the whole rhythm changes',
+    mods: [['o1', 'clock', { bpm: 104 }], ['o2', 'counts', { cn0: 3, cn1: 5, cn2: 4, cn3: 7, cs3: 2, cyc: 0 }],
+      // every strike of any count moves the melody one note on
+      ['o3', 'steps', { s0: 0, s1: 7, s2: 3, s3: 10, s4: 5, len: 5, on: Array(16).fill(1) }], ['o4', 'body', { body: 0, bpitch: 110, rez: 0.42, open: 0.55, bend: 0.5, px: 0.2, py: 0.55, vol: 1.1 }],
+      // one object for each count
+      ['o5', 'body', { body: 1, bpitch: 440, rez: 0.5, open: 0.5, bend: 0.5, px: 0.3, py: 0.5, vol: 0.8 }], ['o6', 'body', { body: 3, bpitch: 330, rez: 0.35, open: 0.45, bend: 0.5, px: 0.35, py: 0.4, vol: 0.9 }], ['o7', 'kick', { pitch: 48, decay: 0.35, sweep: 0.45, drive: 0.15, vol: 0.5 }], ['o8', 'body', { body: 4, bpitch: 98, rez: 0.55, open: 0.6, bend: 0.5, px: 0.4, py: 0.6, vol: 1.1 }],
+      ['o9', 'hat', { pitch: 0.65, decay: 0.045, vol: 0.4 }],
+      // slow wobbles move the place where the bar and the string are struck
+      ['o10', 'lfo', { rate: 0.09, depth: 0.7, shape: 0 }],
+      ['o11', 'mixer', { l1: 0.75, p1: -0.1, l2: 0.5, p2: 0.4, l3: 0.55, p3: -0.4, l4: 0.75, p4: 0, l5: 0.7, p5: 0.15, l6: 0.45, p6: -0.25 }], ['o12', 'echo', { time: 0.4, note: 5, fb: 0.35, mix: 0.14 }], ['o13', 'space', { size: 4.5, mix: 0.2 }], ['o14', 'out', { vol: 0.7 }]],
+    cables: ['o1.x4 > o2.clock', 'o1.x1 > o12.k:time', 'o2.any > o3.clock', 'o3.pitch > o4.notes', 'o3.gate > o4.hit', 'o2.c0 > o5.hit', 'o2.c1 > o6.hit', 'o2.c2 > o7.hit', 'o2.c3 > o8.hit', 'o2.rest > o9.hit', 'o10.out > o4.k:px', 'o10.out > o5.k:px',
+      'o4.out > o11.in1', 'o5.out > o11.in2', 'o6.out > o11.in3', 'o7.out > o11.in4', 'o8.out > o11.in5', 'o9.out > o11.in6', 'o11.out > o12.in', 'o12.out > o13.in', 'o13.out > o14.in'] },
   { id: 'journey', name: 'weave journey', note: '104 bpm · one weave tile travels through all its scenes, a new one every 64 beats, while its own notes play a second voice. Press full screen on the tile and watch',
     mods: [['o1', 'clock', { bpm: 104 }], ['o2', 'weave', { root: 98, ...SCENES[1], scene: 1 }],
       // one hit in sixteen, on a clock four beats long: the next scene
@@ -3315,32 +3379,73 @@ const PRESETS = [
 ];
 const presetData = P => ({ mods: P.mods.map(([id, type, v]) => ({ id, type, x: 0, y: 0, v: v || {} })),
   cables: P.cables.map(c => { const [f, t] = c.split(' > ').map(x => { const i = x.indexOf('.'); return [x.slice(0, i), x.slice(i + 1)]; }); return { f, t }; }) });
+/* ---------------- (i): how to play the open preset, and the basics ---------------- */
+let openId = null;   // which preset this patch started from; it travels with the patch, also in saved files
+const infoEl = document.getElementById('info'), bInfo = document.getElementById('bInfo');
+function closeInfo() { infoEl.hidden = true; bInfo.setAttribute('aria-expanded', 'false'); }
+function renderInfo() { if (infoEl.hidden) return; const P = PRESETS.find(p => p.id === openId), top = h('div', 'th'), x = h('button', 'x', '×'); infoEl.innerHTML = ''; infoEl.scrollTop = 0;
+  x.setAttribute('aria-label', 'Close'); x.onclick = () => { closeInfo(); bInfo.focus(); }; top.append(h('span', '', P ? P.name : 'your own patch'), x); infoEl.append(top);
+  if (P) { const bpm = P.note.match(/^(\d+ bpm) · /)?.[1], t = P.note.replace(/^\d+ bpm · /, ''); for (const q of [...(bpm ? [bpm] : []), ...t.split(/(?<=[.:]) (?=[A-Z])/)]) infoEl.append(h('p', '', q[0].toUpperCase() + q.slice(1))); }
+  infoEl.append(h('h3', '', 'the basics')); for (const q of ['Press play, or the space bar.', 'Drag from a triangle on the right of a tile to one on the left of another: that is a cable. White cables carry sound, grey ones control.', 'Every knob has its own triangle, so anything can turn it.', 'Double-click a triangle to unplug it, a knob to reset it.', 'Rest the pointer on a tile to read what it does.']) infoEl.append(h('p', '', q)); }
+bInfo.onclick = e => { e.stopPropagation(); if (!infoEl.hidden) return closeInfo(); closeTakes(); hideToast(); infoEl.hidden = false; bInfo.setAttribute('aria-expanded', 'true'); renderInfo(); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && !infoEl.hidden) closeInfo(); });
+infoEl.addEventListener('pointerdown', e => e.stopPropagation());
 const MINE = 'node-rack-mine'; let lastPreset = null;
 const snap = () => JSON.stringify({ mods: [...M.values()].map(m => [m.id, m.type, m.v]), cables });
 function loadPreset(id) {
   const P = PRESETS.find(p => p.id === id); if (!P) return;
   // keep whatever you built: it can be brought back from the menu
   if (M.size && (!lastPreset || lastPreset.s !== snap())) localStorage.setItem(MINE, JSON.stringify(serialize()));
-  load(presetData(P), true);
+  load({ ...presetData(P), preset: id }, true);
   // laid out by the same rule as "tidy up": columns along the signal
   for (const [id, [x, y]] of layoutPos()) { const m = M.get(id); m.x = x; m.y = y; m.el.style.left = x + 'px'; m.el.style.top = y + 'px'; }
   fitView(); save(); lastPreset = { id, s: snap() }; renderPresetMenu();
 }
 const example = () => loadPreset('first');
-// menu: every preset as a text button, plus your own patch if a preset replaced it
-const pmenu = document.getElementById('pmenu');
-function renderPresetMenu() {
-  pmenu.innerHTML = '';
-  for (const P of PRESETS) { const b = h('button', lastPreset?.id === P.id ? 'on' : '', `<b>${P.name}</b><span>${P.note}</span>`); b.setAttribute('role', 'menuitem');
-    b.onclick = () => { closePresets(); loadPreset(P.id); }; pmenu.append(b); }
-  if (localStorage.getItem(MINE)) { const b = h('button', 'mine', '<b>↩ my patch</b><span>what you had before the last preset</span>'); b.setAttribute('role', 'menuitem');
-    b.onclick = () => { closePresets(); const d = JSON.parse(localStorage.getItem(MINE)); lastPreset = null; load(d, true); renderPresetMenu(); }; pmenu.append(b); }
-}
+// the wall of presets: one card each, its picture is the tile that makes the patch what it is, set the way this patch sets it.
+// The short line says what you will hear; the full note (how to play it) shows up once the patch is open
+// two loops of tape, one running backwards
+function loopCover(g, W, H, now) { for (const [x, r, dir, col, n] of [[0.42, 0.25, 1, '#000', 44], [0.62, 0.17, -1.6, O, 30]]) { const cx = W * x, cy = H * 0.55, R = H * r, a0 = dir * now / 1500; g.strokeStyle = col; g.lineWidth = Math.max(1.5, H * 0.016); g.lineCap = 'round';
+    for (let k = 0; k < n; k++) { const a = k / n * 2 * Math.PI + a0, l = R * (0.08 + 0.3 * Math.abs(Math.sin(k * 0.9) * Math.sin(k * 0.23 + 1))); g.beginPath(); g.moveTo(cx + Math.cos(a) * (R - l), cy + Math.sin(a) * (R - l)); g.lineTo(cx + Math.cos(a) * (R + l), cy + Math.sin(a) * (R + l)); g.stroke(); } } }
+const COVER = { first: ['steps'], jungle: ['beats'], techno: ['kick'], drill: ['ring'], trills: ['echo', 'trills and long echoes over slow chords, after Rival Consoles'], clouds: ['grains'], loops: ['looper', 'two loopers catch the melody and play it back wrong', {}, loopCover],
+  crooked: ['weave', 'seven against five, a nod to The Smile and James Holden', { view: 1 }], onehand: ['fingers', 'camera on: play the whole track with one hand'], fingerweave: ['weave', 'camera on: five fingers play the weave', { view: 3 }], loose: ['crush', 'camera on: an experiment, never the same twice'],
+  objects: ['body', 'a bell, a string and a tube to strike with your fingers or the mouse'], counts: ['counts', 'every 3rd, 5th, 4th and 7th step make one crooked rhythm'], journey: ['weave', 'one weave tile travels through all its scenes', { view: 0 }] };
+const pmenu = document.getElementById('pmenu'), covers = new Map();
+function drawCover(c, now) { const cv = c.cv, r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1, W = cv.offsetWidth, HH = cv.offsetHeight; if (!W) return;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(HH * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.save();
+  if (c.map) { const R = c.map.mods.filter(q => D[q.type]).map(q => [q.x, q.y, D[q.type].w + 150, D[q.type].h + 120, TH[D[q.type].th].bg, q.id]); if (!R.length) { g.restore(); return; }
+    const x0 = Math.min(...R.map(q => q[0])), y0 = Math.min(...R.map(q => q[1])), w = Math.max(...R.map(q => q[0] + q[2])) - x0, hh = Math.max(...R.map(q => q[1] + q[3])) - y0, z = Math.min(W * 0.84 / w, HH * 0.7 / hh);
+    g.scale(dpr, dpr); g.translate((W - w * z) / 2, (HH - hh * z) / 2); g.scale(z, z); g.translate(-x0, -y0); const at = new Map(R.map(q => [q[5], q]));
+    g.strokeStyle = '#ededeb'; g.lineWidth = 1.2 / z; for (const k of c.map.cables || []) { const a = at.get(k.f[0]), b = at.get(k.t[0]); if (!a || !b) continue; g.beginPath(); g.moveTo(a[0] + a[2], a[1] + a[3] / 2); g.lineTo(b[0], b[1] + b[3] / 2); g.stroke(); }
+    for (const [x, y, w2, h2, col] of R) { g.fillStyle = col; g.beginPath(); g.roundRect(x, y, w2, h2, 24); g.fill(); } }
+  else if (c.art) { g.scale(dpr, dpr); c.art(g, W, HH, now); }
+  else if (c.m.type === 'weave') { g.scale(dpr, dpr); weaveArt(g, c.m, W, HH, now, c.st ||= {}); }   // the real picture of this patch's weave
+  else { const d = D[c.m.type], z = Math.min(W * 0.66 / d.w, HH * 0.62 / d.h); g.scale(dpr, dpr); g.translate((W - d.w * z) / 2, (HH - d.h * z) / 2 + 4); g.scale(z, z); d.draw(g, c.m, d.w, d.h, now); }
+  g.restore(); }
+function presetCard(id, name, note, short, on, open) { const b = h('button', 'card' + (on ? ' on' : '')), cov = h('span', 'cov'), cv = h('canvas'), bpm = note.match(/^(\d+ bpm) · /)?.[1]; b.type = 'button'; b.title = note; if (on) b.setAttribute('aria-current', 'true');
+  cov.append(cv); if (bpm) cov.append(h('span', 'bpm', bpm)); b.append(cov, h('b', '', name), h('span', 'ds', short || note.replace(/^\d+ bpm · /, ''))); b.onclick = open; const c = { cv, cov, b }; covers.set(id, c);
+  // the picture moves only under the pointer or the focus
+  let live = false; const run = () => { if (live || matchMedia('(prefers-reduced-motion:reduce)').matches) return; live = true; (function f(t) { if (!live || !b.isConnected || pmenu.hidden) { live = false; return; } drawCover(c, t); requestAnimationFrame(f); })(performance.now()); }, stop = () => { if (document.activeElement !== b) live = false; };
+  b.onpointerenter = b.onfocus = run; b.onpointerleave = stop; b.onblur = () => live = false; return b; }
+function renderPresetMenu() { if (pmenu.hidden) return; pmenu.innerHTML = ''; covers.clear();
+  const top = h('header'), x = h('button', 'x', '×'), wall = h('div', 'wall'); x.setAttribute('aria-label', 'Close presets'); x.title = 'Close'; x.onclick = () => { closePresets(); bEx.focus(); }; top.append(h('h2', '', 'presets'), x); pmenu.append(top, wall);
+  let mine = null; try { mine = JSON.parse(localStorage.getItem(MINE)); } catch (e) {}
+  if (mine?.mods?.length) { wall.append(presetCard('mine', 'my patch', 'what you had before the last preset', '', false, () => { closePresets(); lastPreset = null; load(mine, true); })); const c = covers.get('mine'); c.map = mine; c.cov.style.background = '#464b55'; }
+  for (const P of PRESETS) { const [type, short, look, art] = COVER[P.id] || [P.mods[0][1]], q = P.mods.find(q => q[1] === type) || P.mods[0], d = D[q[1]];
+    wall.append(presetCard(P.id, P.name, P.note, short, lastPreset?.id === P.id, () => { closePresets(); loadPreset(P.id); if (short) showToast(P.note); }));
+    const c = covers.get(P.id); c.m = { type: q[1], v: Object.assign(defaults(q[1]), structuredClone(q[2] || {}), look), on: Array(16).fill(1) }; c.art = art; const wv = q[1] === 'weave'; c.cov.style.background = wv ? '#000' : TH[d.th].bg; c.cov.style.color = wv ? WH : TH[d.th].fg; }
+  for (const c of covers.values()) drawCover(c, 0); }
 const bEx = document.getElementById('bEx');
 function closePresets() { pmenu.hidden = true; bEx.setAttribute('aria-expanded', 'false'); }
-bEx.onclick = e => { e.stopPropagation(); closeTakes(); if (!pmenu.hidden) return closePresets(); renderPresetMenu(); pmenu.hidden = false; bEx.setAttribute('aria-expanded', 'true'); pmenu.querySelector('button')?.focus(); };
-addEventListener('pointerdown', e => { if (!pmenu.hidden && !e.target.closest('#pmenu,#bEx')) closePresets(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && !pmenu.hidden) { closePresets(); bEx.focus(); } });
+bEx.onclick = e => { e.stopPropagation(); closeTakes(); closeInfo(); hideToast(); pmenu.hidden = false; bEx.setAttribute('aria-expanded', 'true'); renderPresetMenu(); pmenu.scrollTop = 0; (pmenu.querySelector('.card.on') || pmenu.querySelector('.card'))?.focus({ preventScroll: true }); };
+addEventListener('resize', () => { if (!pmenu.hidden) for (const c of covers.values()) drawCover(c, 0); });
+// while the wall is open the keys belong to it: arrows walk the cards, Tab stays inside, nothing reaches the patch below
+addEventListener('keydown', e => { if (pmenu.hidden) return; e.stopImmediatePropagation(); if (e.key === 'Escape') { closePresets(); bEx.focus(); return; }
+  const cards = [...pmenu.querySelectorAll('.card')], all = [...pmenu.querySelectorAll('button')], i = cards.indexOf(document.activeElement);
+  if (e.key === 'Tab') { const k = all.indexOf(document.activeElement); if (k < 0 || (e.shiftKey ? k === 0 : k === all.length - 1)) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); } return; }
+  const cols = cards.filter(c => c.offsetTop === cards[0].offsetTop).length, step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+  if (step) { e.preventDefault(); cards[clamp(i < 0 ? 0 : i + step, 0, cards.length - 1)].focus(); } }, true);
 pmenu.addEventListener('pointerdown', e => e.stopPropagation());
 
 
@@ -3409,7 +3514,7 @@ world.addEventListener('pointerdown', e => { if (!toast.hidden && !e.target.clos
 /* chrome */
 document.getElementById('play').onclick = togglePlay;
 document.getElementById('bFit').onclick = fitView;
-document.getElementById('bNew').onclick = () => { if (M.size && !confirm('Remove everything?')) return; clearAll(); save(); };
+document.getElementById('bNew').onclick = () => { if (M.size && !confirm('Remove everything?')) return; clearAll(); openId = null; renderInfo(); save(); };
 document.getElementById('bExp').onclick = () => { const a = h('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(serialize(), null, 1)], { type: 'application/json' }));
   a.download = 'patch.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 const fileIn = document.getElementById('file');
