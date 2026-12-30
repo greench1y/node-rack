@@ -124,6 +124,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #info .x{width:32px;height:32px;border-radius:50%;background:#000;color:#ededeb;font:400 17px/32px "Space Mono",monospace;margin-right:-6px}
 #info .x:hover,#tb #bInfo[aria-expanded=true]{background:#ededeb;color:#000}
 #info p{margin:9px 0 0}
+#info .cp{margin-top:14px;height:34px;padding:0 16px;border-radius:17px;background:#000;color:#ededeb;font:700 12px/34px "Space Mono",monospace}#info .cp:hover,#info .cp:focus-visible{background:#ededeb;color:#000}
 #info h3{margin:18px 0 0;padding-top:14px;border-top:1px solid #454b54;font-size:13px;color:#b4b9c0;font-weight:700}
 @media(max-width:480px){#tb{gap:4px}#tb button{width:33px;height:33px}#tb #bInfo{right:calc(100% + 8px)}#tb svg{width:16px;height:16px}#info{top:69px}#pal{top:69px!important;transform:none!important;max-height:calc(100vh - 83px)!important}}
 #pmenu{position:fixed;inset:0;z-index:40;overflow-y:auto;overscroll-behavior:contain;background:#24282e;color:#ededeb;font:400 12px/1.4 "Space Mono",monospace;padding:0 clamp(16px,3vw,40px) 40px}
@@ -3388,6 +3389,7 @@ function closeInfo() { infoEl.hidden = true; bInfo.setAttribute('aria-expanded',
 function renderInfo() { if (infoEl.hidden) return; const P = PRESETS.find(p => p.id === openId), top = h('div', 'th'), x = h('button', 'x', '×'); infoEl.innerHTML = ''; infoEl.scrollTop = 0;
   x.setAttribute('aria-label', 'Close'); x.onclick = () => { closeInfo(); bInfo.focus(); }; top.append(h('span', '', P ? P.name : 'your own patch'), x); infoEl.append(top);
   if (P) { const bpm = P.note.match(/^(\d+ bpm) · /)?.[1], t = P.note.replace(/^\d+ bpm · /, ''); for (const q of [...(bpm ? [bpm] : []), ...t.split(/(?<=[.:]) (?=[A-Z])/)]) infoEl.append(h('p', '', q[0].toUpperCase() + q.slice(1))); }
+  if (P) { const b = h('button', 'cp', 'copy link to this preset'); b.onclick = async () => { const u = location.origin + location.pathname + '#' + P.id; try { await navigator.clipboard.writeText(u); b.textContent = 'copied'; setTimeout(() => b.textContent = 'copy link to this preset', 1600); } catch (e) { prompt('Copy this link', u); } }; infoEl.append(b); }
   infoEl.append(h('h3', '', 'the basics')); for (const q of ['Press play, or the space bar.', 'Drag from a triangle on the right of a tile to one on the left of another: that is a cable. White cables carry sound, grey ones control.', 'Every knob has its own triangle, so anything can turn it.', 'Double-click a triangle to unplug it, a knob to reset it.', 'Rest the pointer on a tile to read what it does.']) infoEl.append(h('p', '', q)); }
 bInfo.onclick = e => { e.stopPropagation(); if (!infoEl.hidden) return closeInfo(); closeTakes(); hideToast(); infoEl.hidden = false; bInfo.setAttribute('aria-expanded', 'true'); renderInfo(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !infoEl.hidden) closeInfo(); });
@@ -3404,6 +3406,9 @@ function loadPreset(id) {
   fitView(); save(); lastPreset = { id, s: snap() }; renderPresetMenu();
 }
 const example = () => loadPreset('first');
+// a link like …/node-rack/#jungle opens that preset. The name leaves the address at once, so a reload keeps what you changed since
+function openLink() { const id = decodeURIComponent(location.hash.slice(1)).toLowerCase(), P = PRESETS.find(p => p.id === id); if (!P) return false; history.replaceState(null, '', location.pathname + location.search); closePresets(); loadPreset(id); if (COVER[id]?.[1]) showToast(P.note); return true; }
+addEventListener('hashchange', openLink);
 // the wall of presets: one card each, its picture is the tile that makes the patch what it is, set the way this patch sets it.
 // The short line says what you will hear; the full note (how to play it) shows up once the patch is open
 // two loops of tape, one running backwards
@@ -3525,6 +3530,7 @@ fileIn.onchange = async () => { const f = fileIn.files[0]; if (!f) return; try {
 addEventListener('resize', () => drawCables());
 
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.mods && s.mods.length) load(s); else example(); } catch (e) { example(); }
+try { openLink(); } catch (e) { console.error('link', e); }
 </script>
 </body>
 </html>
